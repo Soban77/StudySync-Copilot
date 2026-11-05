@@ -1,0 +1,23 @@
+import express from "express";
+import cors from "cors";
+import { config } from "./config";
+import { authRouter } from "./routes/auth";
+import { roomsRouter } from "./routes/rooms";
+import { aiRouter } from "./routes/ai";
+import { documentsRouter } from "./routes/documents";
+import { usersRouter } from "./routes/users";
+import { invitesRouter } from "./routes/invites";
+import { errorHandler, notFound } from "./middleware/errors";
+
+export const app = express();
+app.use(cors({ origin: config.CLIENT_ORIGIN, credentials: true }));
+app.use(express.json({ limit: "1mb" }));
+app.get("/health", (_req, res) => res.json({ status: "ok" }));
+app.use("/api/auth", authRouter);
+app.use("/api/users", usersRouter);
+app.use("/api/invites", invitesRouter);
+app.use("/api/rooms", roomsRouter);
+app.use("/api/ai", aiRouter);
+app.use("/api/rooms", documentsRouter);
+app.use(notFound);
+app.use(errorHandler);

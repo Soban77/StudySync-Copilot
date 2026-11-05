@@ -1,0 +1,15 @@
+CREATE TYPE "MessageRole" AS ENUM ('USER', 'ASSISTANT');
+
+ALTER TABLE "Message"
+ADD COLUMN "role" "MessageRole" NOT NULL DEFAULT 'USER';
+
+ALTER TABLE "Message"
+ALTER COLUMN "userId" DROP NOT NULL;
+
+ALTER TABLE "Message"
+DROP CONSTRAINT "Message_userId_fkey";
+
+ALTER TABLE "Message"
+ADD CONSTRAINT "Message_userId_fkey"
+FOREIGN KEY ("userId") REFERENCES "User"("id")
+ON DELETE SET NULL ON UPDATE CASCADE;

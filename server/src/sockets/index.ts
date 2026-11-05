@@ -1,0 +1,158 @@
+import type { Server as HttpServer } from "node:http";
+import jwt from "jsonwebtoken";
+import { MessageType } from "@prisma/client";
+import { Server, type Socket } from "socket.io";
+import { createAdapter } from "@socket.io/redis-adapter";
+import { z } from "zod";
+import { config } from "../config";
+import { prisma } from "../db";
+import { redis } from "../redis";
+import { requireMembership } from "../services/rooms";
+import { messageTypeSchema } from "../schemas/message";
+
+const claimsSchema = z.object({ sub: z.string(), email: z.string().email() });
+const roomEventSchema = z.object({ roomId: z.string().min(1).max(128) });
+const messageSchema = z.object({
+  roomId: z.string().min(1).max(128),
+  content: z.string().trim().min(1).max(4000),
+  messageType: messageTypeSchema.optional(),
+  message_type: messageTypeSchema.optional(),
+}).transform(({ messageType, message_type, ...message }) => ({
+  ...message,
+  messageType: message_type ?? messageType ?? MessageType.CHAT,
+}));
+const notesSchema = z.object({ roomId: z.string().min(1).max(128), notes: z.string().max(20_000) });
+const roomKey = (roomId: string) => `room:${roomId}:presence`;
+
+export async function createSocketServer(server: HttpServer): Promise<Server> {
+  const pubClient = redis;
+  const subClient = pubClient.duplicate();
+  subClient.on("error", (error) => console.error("Redis subscriber error:", error));
+  await subClient.connect();
+  const io = new Server(server, { cors: { origin: config.CLIENT_ORIGIN, credentials: true } });
+  io.adapter(createAdapter(pubClient, subClient));
+
+  io.use((socket, next) => {
+    try {
+      const token = socket.handshake.auth.token;
+      if (typeof token !== "string") throw new Error("Missing token");
+      const claims = claimsSchema.parse(jwt.verify(token, config.JWT_SECRET));
+      socket.userId = claims.sub;
+      socket.data.userId = claims.sub;
+      socket.data.email = claims.email;
+      socket.data.rooms = [];
+      next();
+    } catch {
+      next(new Error("Unauthorized"));
+    }
+  });
+
+  io.on("connection", (socket) => {
+    socket.join(`user:${socket.data.userId}`);
+    registerEvents(io, socket);
+  });
+  return io;
+}
+
+function registerEvents(io: Server, socket: Socket): void {
+  socket.on("join-room", async (input: unknown, acknowledge?: (result: object) => void) => {
+    const parsed = roomEventSchema.safeParse(input);
+    if (!parsed.success) return acknowledge?.({ error: "Invalid room ID" });
+    const { roomId } = parsed.data;
+    try {
+      await requireMembership(socket.data.userId, roomId);
+      await socket.join(roomId);
+      if (!socket.data.rooms.includes(roomId)) socket.data.rooms.push(roomId);
+      const presenceKey = roomKey(roomId);
+      await redis.sAdd(presenceKey, socket.data.userId);
+      const members = await redis.sMembers(presenceKey);
+      const payload = await Promise.all(members.map(async (id: string) => {
+        const user = await prisma.user.findUnique({ where: { id }, select: { id: true, name: true } });
+        return user;
+      }));
+      io.to(roomId).emit("room-users", payload.filter((user): user is NonNullable<typeof user> => user !== null));
+      acknowledge?.({ ok: true });
+    } catch (error) {
+      console.error("Room join failed:", error);
+      acknowledge?.({ error: "Unable to join room" });
+    }
+  });
+
+  socket.on("leave-room", async (input: unknown) => {
+    const parsed = roomEventSchema.safeParse(input);
+    if (!parsed.success) return;
+    const { roomId } = parsed.data;
+    await socket.leave(roomId);
+    socket.data.rooms = socket.data.rooms.filter((id: string) => id !== roomId);
+    const remainingInRoom = await io.in(roomId).fetchSockets();
+    if (!remainingInRoom.some((peer) => peer.data.userId === socket.data.userId)) {
+      await redis.sRem(roomKey(roomId), socket.data.userId);
+    }
+    await broadcastPresence(io, roomId);
+  });
+
+  socket.on("send-message", async (input: unknown, acknowledge?: (result: object) => void) => {
+    const parsed = messageSchema.safeParse(input);
+    if (!parsed.success || !socket.data.rooms.includes(parsed.data.roomId)) {
+      acknowledge?.({ error: "Invalid message or room not joined" });
+      return;
+    }
+    try {
+      await requireMembership(socket.data.userId, parsed.data.roomId);
+      const saved = await prisma.message.create({
+        data: {
+          roomId: parsed.data.roomId,
+          userId: socket.data.userId,
+          content: parsed.data.content,
+          messageType: parsed.data.messageType,
+        },
+        include: { user: { select: { id: true, name: true } } },
+      });
+      io.to(saved.roomId).emit("new-message", { ...saved, message_type: saved.messageType });
+      acknowledge?.({ ok: true, messageId: saved.id });
+    } catch (error) {
+      console.error("Message persistence failed:", error);
+      acknowledge?.({ error: "Message could not be saved" });
+    }
+  });
+
+  socket.on("typing", async (input: unknown) => {
+    const parsed = roomEventSchema.safeParse(input);
+    if (!parsed.success || !socket.data.rooms.includes(parsed.data.roomId)) return;
+    const user = await prisma.user.findUnique({ where: { id: socket.data.userId }, select: { name: true } });
+    socket.to(parsed.data.roomId).emit("typing", { userId: socket.data.userId, name: user?.name ?? "A student" });
+  });
+
+  socket.on("update-notes", async (input: unknown, acknowledge?: (result: object) => void) => {
+    const parsed = notesSchema.safeParse(input);
+    if (!parsed.success || !socket.data.rooms.includes(parsed.data.roomId)) {
+      acknowledge?.({ error: "Invalid notes update or room not joined" });
+      return;
+    }
+    try {
+      await requireMembership(socket.data.userId, parsed.data.roomId);
+      await prisma.room.update({ where: { id: parsed.data.roomId }, data: { notes: parsed.data.notes } });
+      io.to(parsed.data.roomId).emit("room-notes", { notes: parsed.data.notes, userId: socket.data.userId });
+      acknowledge?.({ ok: true });
+    } catch (error) {
+      console.error("Room notes update failed:", error);
+      acknowledge?.({ error: "Notes could not be saved" });
+    }
+  });
+
+  socket.on("disconnect", async () => {
+    for (const roomId of socket.data.rooms) {
+      const remaining = await io.in(roomId).fetchSockets();
+      if (!remaining.some((peer) => peer.data.userId === socket.data.userId)) {
+        await redis.sRem(roomKey(roomId), socket.data.userId);
+      }
+      await broadcastPresence(io, roomId);
+    }
+  });
+}
+
+async function broadcastPresence(io: Server, roomId: string): Promise<void> {
+  const ids = await redis.sMembers(roomKey(roomId));
+  const users = await Promise.all(ids.map((id: string) => prisma.user.findUnique({ where: { id }, select: { id: true, name: true } })));
+  io.to(roomId).emit("room-users", users.filter((user): user is NonNullable<typeof user> => user !== null));
+}

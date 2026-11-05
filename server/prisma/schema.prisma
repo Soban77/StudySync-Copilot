@@ -1,0 +1,110 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoomRole {
+  ADMIN
+  STUDENT
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+}
+
+enum MessageType {
+  CHAT
+  PROMPT
+  RAG
+}
+
+enum InviteStatus {
+  PENDING
+  ACCEPTED
+}
+
+model User {
+  id           String       @id @default(cuid())
+  email        String       @unique
+  name         String
+  passwordHash String
+  createdAt    DateTime     @default(now())
+  memberships  Membership[]
+  messages     Message[]
+  documents    Document[]   @relation("DocumentUploader")
+  receivedInvites RoomInvite[] @relation("Invitee")
+  sentInvites     RoomInvite[] @relation("Inviter")
+}
+
+model Room {
+  id          String       @id @default(cuid())
+  name        String
+  description String?
+  notes       String       @default("")
+  createdAt   DateTime     @default(now())
+  memberships Membership[]
+  messages    Message[]
+  documents   Document[]
+  invites     RoomInvite[]
+}
+
+model Membership {
+  id        String   @id @default(cuid())
+  userId    String
+  roomId    String
+  role      RoomRole @default(STUDENT)
+  joinedAt  DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roomId])
+  @@index([roomId])
+}
+
+model Message {
+  id        String   @id @default(cuid())
+  content   String
+  createdAt DateTime @default(now())
+  role        MessageRole @default(USER)
+  messageType MessageType @default(CHAT) @map("message_type")
+  userId      String?
+  roomId      String
+  user        User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([roomId, createdAt])
+}
+
+model Document {
+  id         String   @id @default(cuid())
+  filename   String
+  mimeType   String
+  content    Bytes
+  createdAt  DateTime @default(now())
+  roomId     String
+  uploadedBy String
+  room       Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  uploader   User     @relation("DocumentUploader", fields: [uploadedBy], references: [id], onDelete: Restrict)
+
+  @@index([roomId])
+}
+
+model RoomInvite {
+  id          String       @id @default(cuid())
+  roomId      String
+  userId      String
+  invitedById String
+  status      InviteStatus @default(PENDING)
+  createdAt   DateTime     @default(now())
+  room        Room         @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user        User         @relation("Invitee", fields: [userId], references: [id], onDelete: Cascade)
+  invitedBy   User         @relation("Inviter", fields: [invitedById], references: [id], onDelete: Cascade)
+
+  @@index([userId, status, createdAt])
+  @@index([roomId])
+}
