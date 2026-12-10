@@ -1,0 +1,191 @@
+[
+  {
+    "id": "C01_T1",
+    "chain_id": "C01",
+    "turn_index": 1,
+    "category": "multi_turn_chain",
+    "prior_turns": [],
+    "question": "What are the ready, running, and blocked states of a process?",
+    "expected_answer": "A ready process can run but is waiting for a CPU. A running process currently owns a processor. A blocked process is waiting for an event, often I/O, and cannot make progress on the CPU.",
+    "expected_pages": [2],
+    "is_out_of_context": false
+  },
+  {
+    "id": "C01_T2",
+    "chain_id": "C01",
+    "turn_index": 2,
+    "category": "multi_turn_chain",
+    "prior_turns": [
+      {
+        "user": "What are the ready, running, and blocked states of a process?",
+        "assistant": "A ready process can run but is waiting for a CPU. A running process currently owns a processor. A blocked process is waiting for an event, often I/O, and cannot make progress on the CPU."
+      }
+    ],
+    "question": "How does waiting for that device change its state, and what happens when input finishes?",
+    "expected_answer": "When a running process requests input and must wait, the OS marks it blocked and can schedule a different ready process. When the device signals completion, the OS can move the waiting process back to the ready state.",
+    "expected_pages": [2],
+    "is_out_of_context": false
+  },
+  {
+    "id": "C02_T1",
+    "chain_id": "C02",
+    "turn_index": 1,
+    "category": "multi_turn_chain",
+    "prior_turns": [],
+    "question": "What happens when a round-robin process uses its whole time quantum?",
+    "expected_answer": "A timer interrupt returns control to the OS, which places the unfinished process at the end of the ready queue so another process can run.",
+    "expected_pages": [4],
+    "is_out_of_context": false
+  },
+  {
+    "id": "C02_T2",
+    "chain_id": "C02",
+    "turn_index": 2,
+    "category": "multi_turn_chain",
+    "prior_turns": [
+      {
+        "user": "What happens when a round-robin process uses its whole time quantum?",
+        "assistant": "A timer interrupt returns control to the OS, which places the unfinished process at the end of the ready queue so another process can run."
+      }
+    ],
+    "question": "How does that differ from waiting for I/O?",
+    "expected_answer": "At quantum expiry the process is preempted and returned to the ready queue, where it is eligible to run. A process waiting for I/O is blocked until the event completes, after which it becomes ready.",
+    "expected_pages": [2, 4],
+    "is_out_of_context": false
+  },
+  {
+    "id": "C03_T1",
+    "chain_id": "C03",
+    "turn_index": 1,
+    "category": "multi_turn_chain",
+    "prior_turns": [],
+    "question": "In a bounded buffer, what do the empty and full semaphores count?",
+    "expected_answer": "The empty semaphore counts free buffer slots, and the full semaphore counts occupied slots.",
+    "expected_pages": [5],
+    "is_out_of_context": false
+  },
+  {
+    "id": "C03_T2",
+    "chain_id": "C03",
+    "turn_index": 2,
+    "category": "multi_turn_chain",
+    "prior_turns": [
+      {
+        "user": "In a bounded buffer, what do the empty and full semaphores count?",
+        "assistant": "The empty semaphore counts free buffer slots, and the full semaphore counts occupied slots."
+      }
+    ],
+    "question": "Which mechanism protects the actual buffer update from races, and how does the producer use it?",
+    "expected_answer": "A mutex protects modifications to the shared buffer. The producer waits for an empty slot, locks the mutex, inserts the item, unlocks the mutex, and signals the full semaphore.",
+    "expected_pages": [3, 5],
+    "is_out_of_context": false
+  },
+  {
+    "id": "C04_T1",
+    "chain_id": "C04",
+    "turn_index": 1,
+    "category": "multi_turn_chain",
+    "prior_turns": [],
+    "question": "What four conditions must hold at once for resource deadlock?",
+    "expected_answer": "Mutual exclusion, hold and wait, no preemption, and circular wait.",
+    "expected_pages": [6],
+    "is_out_of_context": false
+  },
+  {
+    "id": "C04_T2",
+    "chain_id": "C04",
+    "turn_index": 2,
+    "category": "multi_turn_chain",
+    "prior_turns": [
+      {
+        "user": "What four conditions must hold at once for resource deadlock?",
+        "assistant": "Mutual exclusion, hold and wait, no preemption, and circular wait."
+      }
+    ],
+    "question": "Which one can a global lock-acquisition order prevent, and why?",
+    "expected_answer": "A consistent global lock order can prevent circular wait because processes acquire locks according to the same order, preventing a cycle of processes waiting on one another.",
+    "expected_pages": [6],
+    "is_out_of_context": false
+  },
+  {
+    "id": "C05_T1",
+    "chain_id": "C05",
+    "turn_index": 1,
+    "category": "multi_turn_chain",
+    "prior_turns": [],
+    "question": "What does a translation lookaside buffer cache?",
+    "expected_answer": "A TLB is a small, fast cache of recent page-table translations, so a hit provides a virtual-to-physical frame mapping without another page-table memory access.",
+    "expected_pages": [7],
+    "is_out_of_context": false
+  },
+  {
+    "id": "C05_T2",
+    "chain_id": "C05",
+    "turn_index": 2,
+    "category": "multi_turn_chain",
+    "prior_turns": [
+      {
+        "user": "What does a translation lookaside buffer cache?",
+        "assistant": "A TLB is a small, fast cache of recent page-table translations, so a hit provides a virtual-to-physical frame mapping without another page-table memory access."
+      }
+    ],
+    "question": "Does a miss necessarily mean the page is absent from memory, and what happens if it is absent?",
+    "expected_answer": "A TLB miss does not necessarily mean a page fault; the page may be resident and the page table can supply its mapping. If a valid referenced page is absent, the OS loads it into a frame, updates the mapping, and restarts the instruction.",
+    "expected_pages": [7, 8],
+    "is_out_of_context": false
+  },
+  {
+    "id": "C06_T1",
+    "chain_id": "C06",
+    "turn_index": 1,
+    "category": "multi_turn_chain",
+    "prior_turns": [],
+    "question": "What database indexing structure did you mention for keeping lookups efficient?",
+    "expected_answer": "The handout does not cover database indexing structures, so the assistant should state that the notes do not provide a supported answer.",
+    "expected_pages": [],
+    "is_out_of_context": true
+  },
+  {
+    "id": "C06_T2",
+    "chain_id": "C06",
+    "turn_index": 2,
+    "category": "multi_turn_chain",
+    "prior_turns": [
+      {
+        "user": "What database indexing structure did you mention for keeping lookups efficient?",
+        "assistant": "The handout does not cover database indexing structures, so the assistant should state that the notes do not provide a supported answer."
+      }
+    ],
+    "question": "How does that tree rebalance after deleting keys?",
+    "expected_answer": "The handout does not cover database index trees or their deletion and rebalancing behavior, so the assistant should abstain rather than use the prior question as factual evidence.",
+    "expected_pages": [],
+    "is_out_of_context": true
+  },
+  {
+    "id": "C07_T1",
+    "chain_id": "C07",
+    "turn_index": 1,
+    "category": "multi_turn_chain",
+    "prior_turns": [],
+    "question": "How is a system call different from a hardware interrupt?",
+    "expected_answer": "A system call is initiated by a running program to request a protected OS service. A hardware interrupt is asynchronous to that program and signals a device event. Both transfer control to privileged OS code.",
+    "expected_pages": [1],
+    "is_out_of_context": false
+  },
+  {
+    "id": "C07_T2",
+    "chain_id": "C07",
+    "turn_index": 2,
+    "category": "multi_turn_chain",
+    "prior_turns": [
+      {
+        "user": "How is a system call different from a hardware interrupt?",
+        "assistant": "A system call is initiated by a running program to request a protected OS service. A hardware interrupt is asynchronous to that program and signals a device event. Both transfer control to privileged OS code."
+      }
+    ],
+    "question": "Which one is initiated by a running program, and what does it let the program request?",
+    "expected_answer": "A system call is initiated by a running program and lets it request a protected operating-system service.",
+    "expected_pages": [1],
+    "is_out_of_context": false
+  }
+]

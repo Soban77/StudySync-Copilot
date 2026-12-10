@@ -3,6 +3,17 @@
 .env.*
 !.env.example
 
+# Local credentials and private key material
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.token
+*.tokens
+*.secret
+credentials.json
+
 # JavaScript dependencies and build output
 node_modules/
 jspm_packages/
@@ -11,6 +22,11 @@ build/
 out/
 .next/
 .turbo/
+.vite/
+.parcel-cache/
+.npm/
+.yarn/cache/
+.pnpm-store/
 
 # Python environments, caches, and build artifacts
 .venv/
@@ -26,6 +42,16 @@ __pycache__/
 .tox/
 *.egg-info/
 .Python
+pip-wheel-metadata/
+.cache/
+
+# TypeScript and coverage output
+*.tsbuildinfo
+coverage/
+.nyc_output/
+.coverage
+.coverage.*
+coverage.xml
 htmlcov/
 
 # Local application data
@@ -36,9 +62,19 @@ uploads/
 *.sqlite
 *.sqlite3
 *.sqlite-*
+*.dump
+*.dump.*
+*.sql.gz
+*.backup
+*.bak
 
-# Logs
-*.log
+# Local test output only
+test-output*.log
+test-output*.dump
+*.test-output.log
+*.test-output.dump
+
+# Package-manager logs
 npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
@@ -47,3 +83,14 @@ pnpm-debug.log*
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Editor settings
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+
+# Keep test and evaluation JSON fixtures, even if they use credential-like names
+!evals/**/*.json
+!tests/**/*.json
+!ai-service/tests/**/*.json

@@ -9,3 +9,4 @@ langchain-google-genai==2.0.8
 langchain-groq==0.2.4
 pypdf==5.1.0
 python-dotenv==1.0.1
+psycopg[binary]==3.2.3

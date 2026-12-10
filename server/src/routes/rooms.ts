@@ -147,6 +147,15 @@ roomsRouter.delete("/:roomId/messages", async (req, res, next) => {
   try {
     const membership = await requireMembership(req.user!.id, req.params.roomId);
     if (membership.role !== RoomRole.ADMIN) throw new HttpError(403, "Only room admins can clear chat history");
+    const response = await fetch(`${config.AI_SERVICE_URL}/clear-memory`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-service-key": config.AI_SERVICE_API_KEY },
+      body: JSON.stringify({ room_id: req.params.roomId }),
+    });
+    if (!response.ok) {
+      const detail = await response.text();
+      throw new HttpError(response.status || 502, detail || "Room conversation memory could not be cleared");
+    }
     await prisma.message.deleteMany({ where: { roomId: req.params.roomId } });
     emitRoomEvent(req.params.roomId, "room-messages-cleared", {});
     res.status(204).end();

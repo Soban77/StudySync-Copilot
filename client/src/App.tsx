@@ -25,7 +25,73 @@ type RoomInvite = {
 type AuthResponse = { token: string; user: User };
 type PresenceUser = User;
 type AiStream = { requestId: string; userId: string; question: string; answer: string; messageType: MessageType; sources: Array<{ filename: string; page: number }> };
+type SupplementaryExplanation = { requestId: string; userId: string; text: string; triggerReason: string | null; crossQuestion: string | null };
+type UnderstandingStatus = "understood" | "partial_or_misconception" | "unsure";
+const understandingStatusLabel: Record<UnderstandingStatus, string> = {
+  understood: "Understood",
+  partial_or_misconception: "Partially understood",
+  unsure: "Let's review",
+};
+type UnderstandingEvent = {
+  requestId?: string;
+  roomId?: string;
+  userId?: string;
+  action?: "answer" | "clarification" | "skipped" | "in_progress" | "persistence_error";
+  cross_question?: string | null;
+  pending_check_error?: string;
+  understanding_status?: UnderstandingStatus;
+  understanding_feedback?: string;
+  follow_up_nudge?: string | null;
+  attempt_count?: number;
+  attempts_remaining?: number;
+  loop_closed?: boolean;
+};
+type UnderstandingFeedback = {
+  requestId: string;
+  roomId: string;
+  userId: string;
+  crossQuestion: string;
+  status: UnderstandingStatus;
+  feedback: string;
+  followUpNudge: string | null;
+  attemptCount: number;
+  attemptsRemaining: number;
+  loopClosed: boolean;
+};
+type PrivateClarification = {
+  requestId: string;
+  roomId: string;
+  userId: string;
+  text: string;
+  crossQuestion: string | null;
+  attemptsRemaining: number;
+};
 type ConfirmationAction = { title: string; message: string; confirmLabel: string; run: () => Promise<void> };
+
+const toUnderstandingFeedback = (
+  event: UnderstandingEvent,
+  roomId: string,
+  userId: string,
+): UnderstandingFeedback | null => {
+  if (
+    !event.requestId
+    || !event.cross_question
+    || !event.understanding_status
+    || !event.understanding_feedback
+  ) return null;
+  return {
+    requestId: event.requestId,
+    roomId: event.roomId ?? roomId,
+    userId: event.userId ?? userId,
+    crossQuestion: event.cross_question,
+    status: event.understanding_status,
+    feedback: event.understanding_feedback,
+    followUpNudge: event.follow_up_nudge ?? null,
+    attemptCount: event.attempt_count ?? 1,
+    attemptsRemaining: event.attempts_remaining ?? 0,
+    loopClosed: event.loop_closed ?? event.understanding_status === "understood",
+  };
+};
 
 const displayTime = (value: string) => new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const messageTypeLabel = (messageType: MessageType) => messageType === "CHAT" ? "Chat" : messageType === "PROMPT" ? "Prompt" : "RAG Query";
@@ -62,6 +128,11 @@ export default function App() {
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
   const [sources, setSources] = useState<Array<{ filename: string; page: number }>>([]);
+  const [beyondPdfExplanation, setBeyondPdfExplanation] = useState("");
+  const [supplementaryExplanations, setSupplementaryExplanations] = useState<SupplementaryExplanation[]>([]);
+  const [understandingFeedback, setUnderstandingFeedback] = useState<UnderstandingFeedback[]>([]);
+  const [privateClarifications, setPrivateClarifications] = useState<PrivateClarification[]>([]);
+  const [forceBeyondPdf, setForceBeyondPdf] = useState(false);
   const [typing, setTyping] = useState<string | null>(null);
   const [authError, setAuthError] = useState("");
   const [notice, setNotice] = useState("");
@@ -257,13 +328,29 @@ export default function App() {
         setAnswer((current) => current + text);
       }
     });
-    connection.on("ai-event", (event: { type?: string; requestId?: string; question?: string; userId?: string; messageType?: MessageType; message_type?: MessageType; text?: string; sources?: Array<{ filename: string; page: number }> }) => {
+    connection.on("ai-event", (event: {
+      type?: string;
+      requestId?: string;
+      question?: string;
+      userId?: string;
+      messageType?: MessageType;
+      message_type?: MessageType;
+      text?: string;
+      sources?: Array<{ filename: string; page: number }>;
+      beyond_pdf_explanation?: string | null;
+      explanation_triggered?: boolean;
+      trigger_reason?: string | null;
+      explanation_error?: string;
+      pending_check_error?: string;
+      cross_question?: string | null;
+    }) => {
       if (event.type === "start" && event.requestId) {
         const stream: AiStream = { requestId: event.requestId, userId: event.userId ?? "", question: event.question ?? "", answer: "", messageType: event.message_type ?? event.messageType ?? "RAG", sources: [] };
         setAiStreams((current) => ({ ...current, [stream.requestId]: stream }));
         activeAiRequestRef.current = stream.requestId;
         setAnswer("");
         setSources([]);
+        setBeyondPdfExplanation("");
         setIsStreaming(true);
         setHasStreamingToken(false);
       }
@@ -273,6 +360,34 @@ export default function App() {
           return stream ? { ...current, [event.requestId!]: { ...stream, sources: event.sources! } } : current;
         });
         if (activeAiRequestRef.current === event.requestId) setSources(event.sources);
+      }
+      if (
+        event.type === "explanation"
+        && event.requestId
+        && typeof event.beyond_pdf_explanation === "string"
+        && event.beyond_pdf_explanation.trim()
+      ) {
+        const explanation = {
+          requestId: event.requestId,
+          userId: event.userId ?? "",
+          text: event.beyond_pdf_explanation,
+          triggerReason: event.trigger_reason ?? null,
+          crossQuestion: event.cross_question ?? null,
+        };
+        setSupplementaryExplanations((current) => [
+          ...current.filter((item) => item.requestId !== explanation.requestId),
+          explanation,
+        ].slice(-30));
+        if (
+          activeAiRequestRef.current === event.requestId
+          || event.userId === user?.id
+        ) {
+          setBeyondPdfExplanation(explanation.text);
+        }
+        if (event.pending_check_error) setNotice(event.pending_check_error);
+      }
+      if (event.type === "explanation" && event.explanation_error) {
+        setNotice(event.explanation_error);
       }
       if ((event.type === "complete" || event.type === "error") && event.requestId) {
         setAiStreams((current) => {
@@ -285,6 +400,49 @@ export default function App() {
           setIsStreaming(false);
           if (event.type === "error") setNotice(event.text ?? "The AI copilot could not complete that answer.");
         }
+      }
+    });
+    connection.on("understanding-feedback", (event: UnderstandingEvent) => {
+      const feedback = toUnderstandingFeedback(
+        event,
+        activeRoomRef.current?.id ?? "",
+        user?.id ?? "",
+      );
+      if (!feedback || feedback.userId !== user?.id) return;
+      setUnderstandingFeedback((current) => [
+        ...current.filter((item) => item.requestId !== feedback.requestId),
+        feedback,
+      ].slice(-30));
+    });
+    connection.on("cross-question-clarification", (event: UnderstandingEvent & {
+      private_answer?: string;
+    }) => {
+      if (
+        !event.requestId
+        || !event.roomId
+        || event.userId !== user?.id
+        || !event.private_answer
+      ) return;
+      setPrivateClarifications((current) => [
+        ...current.filter((item) => item.requestId !== event.requestId),
+        {
+          requestId: event.requestId!,
+          roomId: event.roomId!,
+          userId: event.userId!,
+          text: event.private_answer!,
+          crossQuestion: event.cross_question ?? null,
+          attemptsRemaining: event.attempts_remaining ?? 0,
+        },
+      ].slice(-30));
+    });
+    connection.on("cross-question-state", (event: UnderstandingEvent) => {
+      if (event.roomId !== activeRoomRef.current?.id || event.userId !== user?.id) return;
+      if (event.action === "skipped") {
+        setNotice("Understanding check skipped.");
+      } else if (event.action === "in_progress") {
+        setNotice("Your understanding check is already being evaluated.");
+      } else if (event.action === "persistence_error") {
+        setNotice(event.understanding_feedback ?? "The understanding check could not be saved.");
       }
     });
     connection.on("room-messages-cleared", () => setMessages([]));
@@ -316,6 +474,9 @@ export default function App() {
     setAiStreams({});
     setAnswer("");
     setSources([]);
+    setBeyondPdfExplanation("");
+    setSupplementaryExplanations([]);
+    setPrivateClarifications([]);
     setIsStreaming(false);
     activeAiRequestRef.current = null;
     setSelectedDocumentId(null);
@@ -378,7 +539,7 @@ export default function App() {
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, answer, aiStreams, typing]);
+  }, [messages, answer, aiStreams, supplementaryExplanations, typing]);
 
   async function authenticate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -630,6 +791,7 @@ export default function App() {
     setQuestion("");
     setAnswer("");
     setSources([]);
+    setBeyondPdfExplanation("");
     setIsStreaming(true);
     setHasStreamingToken(false);
     setNotice("");
@@ -639,7 +801,12 @@ export default function App() {
     fetch(`${API_URL}/api/ai/ask`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokenValue}` },
-      body: JSON.stringify({ roomId: activeRoom.id, question: prompt, message_type: "RAG" }),
+      body: JSON.stringify({
+        roomId: activeRoom.id,
+        question: prompt,
+        message_type: "RAG",
+        forceExplain: forceBeyondPdf,
+      }),
     }).then(async (response) => {
       if (!response.ok || !response.body) throw new Error((await response.json()).error ?? "Copilot is unavailable");
       const reader = response.body.getReader();
@@ -652,12 +819,87 @@ export default function App() {
           const line = frame.split("\n").find((entry) => entry.startsWith("data: "));
           if (!line || line === "data: [DONE]") continue;
           try {
-            const event = JSON.parse(line.slice(6)) as { type?: string; text?: string; sources?: Array<{ filename: string; page: number }> };
+            const event = JSON.parse(line.slice(6)) as {
+              type?: string;
+              text?: string;
+              sources?: Array<{ filename: string; page: number }>;
+              requestId?: string;
+              userId?: string;
+              beyond_pdf_explanation?: string | null;
+              cross_question?: string | null;
+              trigger_reason?: string | null;
+              explanation_error?: string;
+              pending_check_error?: string;
+              understanding_status?: UnderstandingStatus;
+              understanding_feedback?: string;
+              follow_up_nudge?: string | null;
+              action?: "clarification" | "skipped" | "in_progress" | "persistence_error";
+              private_answer?: string;
+              attempt_count?: number;
+              attempts_remaining?: number;
+              loop_closed?: boolean;
+              roomId?: string;
+            };
             if (!useSocket && event.type === "token" && event.text) {
               setAnswer((current) => current + event.text);
               setHasStreamingToken(true);
             } else if (!useSocket && event.type === "sources" && event.sources) {
               setSources(event.sources);
+            } else if (
+              !useSocket
+              && event.type === "explanation"
+              && event.requestId
+              && typeof event.beyond_pdf_explanation === "string"
+              && event.beyond_pdf_explanation.trim()
+            ) {
+              setBeyondPdfExplanation(event.beyond_pdf_explanation);
+              setSupplementaryExplanations((current) => [
+                ...current.filter((item) => item.requestId !== event.requestId),
+                {
+                  requestId: event.requestId!,
+                  userId: user?.id ?? "",
+                  text: event.beyond_pdf_explanation!,
+                  triggerReason: event.trigger_reason ?? null,
+                  crossQuestion: event.cross_question ?? null,
+                },
+              ].slice(-30));
+              if (event.pending_check_error) setNotice(event.pending_check_error);
+            } else if (!useSocket && event.type === "understanding") {
+              const feedback = toUnderstandingFeedback(
+                event,
+                activeRoom.id,
+                user?.id ?? "",
+              );
+              if (feedback) {
+                setUnderstandingFeedback((current) => [
+                  ...current.filter((item) => item.requestId !== feedback.requestId),
+                  feedback,
+                ].slice(-30));
+              }
+            } else if (!useSocket && event.type === "cross-question-clarification") {
+              if (event.requestId && event.private_answer) {
+                setPrivateClarifications((current) => [
+                  ...current.filter((item) => item.requestId !== event.requestId),
+                  {
+                    requestId: event.requestId!,
+                    roomId: event.roomId ?? activeRoom.id,
+                    userId: event.userId ?? user?.id ?? "",
+                    text: event.private_answer!,
+                    crossQuestion: event.cross_question ?? null,
+                    attemptsRemaining: event.attempts_remaining ?? 0,
+                  },
+                ].slice(-30));
+              }
+            } else if (!useSocket && event.type === "cross-question-state") {
+              if (event.action === "skipped") setNotice("Understanding check skipped.");
+              if (event.action === "in_progress") {
+                setNotice("Your understanding check is already being evaluated.");
+              }
+              if (event.action === "persistence_error") {
+                setNotice(event.understanding_feedback ?? "The understanding check could not be saved.");
+              }
+            } else if (event.type === "explanation" && event.explanation_error) {
+              setNotice(event.explanation_error);
             } else if (event.type === "error") {
               setNotice(event.text ?? "The AI copilot could not complete that answer.");
             }
@@ -760,6 +1002,9 @@ export default function App() {
                   return <motion.article className={`message-row ${isOwn ? "message-own" : ""} ${isAssistant ? "message-assistant" : ""} message-type-${messageType.toLowerCase()}`} key={item.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}><span className={`avatar ${isAssistant ? "avatar-ai" : isOwn ? "avatar-self" : "avatar-other"}`}>{isAssistant ? <Bot size={15} /> : item.user?.name.slice(0, 1).toUpperCase() ?? "?"}</span><div className="message-content"><div className="message-meta"><strong>{author}</strong><span className={`message-type-badge badge-${messageType.toLowerCase()}`}>{messageTypeLabel(messageType)}</span><time>{displayTime(item.createdAt)}</time></div><div className="message-bubble"><MarkdownContent content={item.content} /></div></div></motion.article>;
                 })}
                 {Object.values(aiStreams).map((stream) => <motion.article className={`message-row message-assistant message-type-${stream.messageType.toLowerCase()}`} key={stream.requestId} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}><span className="avatar avatar-ai"><Bot size={15} /></span><div className="message-content"><div className="message-meta"><strong>Study Copilot</strong><span className={`message-type-badge badge-${stream.messageType.toLowerCase()}`}>{messageTypeLabel(stream.messageType)}</span><time>{stream.answer ? "Responding..." : "Thinking..."}</time></div><div className="message-bubble">{stream.answer ? <MarkdownContent content={stream.answer} /> : <div className="thinking-inline"><LoaderCircle className="spin" size={14} /> Copilot is thinking...</div>}</div></div></motion.article>)}
+                {supplementaryExplanations.map((item) => <motion.article className="message-row message-assistant supplementary-row" key={`supplementary-${item.requestId}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}><span className="avatar avatar-ai"><Sparkles size={14} /></span><div className="message-content"><div className="message-meta"><strong>Supplementary context</strong><span className="supplementary-badge">Beyond the PDF</span><time>{item.userId === user?.id ? "For you" : "Study group"}</time></div><div className="message-bubble supplementary-bubble"><MarkdownContent content={item.text} />{item.crossQuestion && <div className="cross-question"><strong>Check your understanding</strong><p>{item.crossQuestion}</p></div>}</div></div></motion.article>)}
+                {privateClarifications.filter((item) => item.roomId === activeRoom?.id && item.userId === user?.id).map((item) => <motion.article className="message-row message-assistant understanding-row" key={`clarification-${item.requestId}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}><span className="avatar avatar-ai"><CircleHelp size={15} /></span><div className="message-content"><div className="message-meta"><strong>Private clarification</strong><span className="understanding-status">{item.attemptsRemaining} retries left</span></div><div className="message-bubble understanding-bubble"><MarkdownContent content={item.text} />{item.crossQuestion && <p className="understanding-nudge">When ready, answer: {item.crossQuestion}</p>}</div></div></motion.article>)}
+                {understandingFeedback.filter((item) => item.roomId === activeRoom?.id && item.userId === user?.id).map((item) => <motion.article className="message-row message-assistant understanding-row" key={`understanding-${item.requestId}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}><span className="avatar avatar-ai"><CircleHelp size={15} /></span><div className="message-content"><div className="message-meta"><strong>Understanding check</strong><span className="understanding-status">{understandingStatusLabel[item.status]}{!item.loopClosed && ` · ${item.attemptsRemaining} retries left`}</span></div><div className="message-bubble understanding-bubble"><p className="understanding-question">{item.crossQuestion}</p><p>{item.feedback}</p>{item.followUpNudge && <p className="understanding-nudge">{item.followUpNudge}</p>}</div></div></motion.article>)}
               </>}
             {typing && <div className="typing-row"><span className="typing-dot" /><span>{typing} is typing</span><span className="typing-ellipsis"><i /><i /><i /></span></div>}
             <div ref={endRef} />
@@ -768,7 +1013,7 @@ export default function App() {
         </section>
 
         <AnimatePresence>
-          {showCopilot && <motion.aside className="copilot-pane" initial={{ width: 0, opacity: 0 }} animate={{ width: 320, opacity: 1 }} exit={{ width: 0, opacity: 0 }} transition={{ duration: 0.22 }}><div className="copilot-inner"><div className="copilot-heading"><div className="copilot-icon"><Sparkles size={16} /></div><div><strong>AI Copilot</strong><span>Your study companion</span></div><button className="subtle-icon" onClick={() => setShowCopilot(false)} aria-label="Close copilot"><X size={16} /></button></div><div className="copilot-status"><span className="status-sparkle"><Sparkles size={13} /></span><span>{isStreaming ? hasStreamingToken ? "Copilot is responding..." : "Copilot is thinking..." : "Ready when you are"}</span>{isStreaming ? <LoaderCircle className="spin" size={13} /> : <span className="status-indicator" />}</div><div className="copilot-content">{answer ? <motion.div className="ai-answer" initial={{ opacity: 0 }} animate={{ opacity: 1 }}><div className="ai-answer-label"><span><Bot size={14} /> STUDY COPILOT</span><button className="subtle-icon" onClick={() => navigator.clipboard?.writeText(answer)} title="Copy answer"><Check size={14} /></button></div><div className="answer-markdown"><MarkdownContent content={answer} /><span className="stream-cursor" /></div>{sources.length > 0 && <div className="sources-list"><strong>Sources</strong>{sources.map((source, index) => <span key={`${source.filename}-${index}`}><FileText size={13} /> {source.filename} · p. {source.page}</span>)}</div>}</motion.div> : <div className="copilot-welcome"><div className="copilot-illustration"><div className="illustration-orbit orbit-one" /><div className="illustration-orbit orbit-two" /><div className="illustration-center"><Sparkles size={23} /></div><span className="orbit-star star-one">✦</span><span className="orbit-star star-two">✧</span></div><span className="eyebrow">YOUR PERSONAL STUDY GUIDE</span><h3>What are we learning today?</h3><p>Ask a question about your course material. I’ll help you break it down.</p><div className="suggestion-list"><button onClick={() => setQuestion("Can you summarize the key concepts?")}>✦ &nbsp; Summarize key concepts</button><button onClick={() => setQuestion("Quiz me on the important ideas")}>⌁ &nbsp; Quiz me on this topic</button></div></div>}</div><form className="copilot-composer" onSubmit={streamAnswer}><textarea value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask anything about your materials..." rows={2} disabled={!activeRoom || isStreaming} /><div><span><Sparkles size={12} /> AI can make mistakes</span><button type="submit" disabled={!question.trim() || !activeRoom || isStreaming} aria-label="Ask copilot">{isStreaming ? <LoaderCircle className="spin" size={15} /> : <Send size={15} />}</button></div></form><div className="copilot-bottom"><span className="ai-orb-small"><Sparkles size={12} /></span><span>Powered by your course materials</span><button className="subtle-icon"><Settings2 size={14} /></button></div></div></motion.aside>}
+          {showCopilot && <motion.aside className="copilot-pane" initial={{ width: 0, opacity: 0 }} animate={{ width: 320, opacity: 1 }} exit={{ width: 0, opacity: 0 }} transition={{ duration: 0.22 }}><div className="copilot-inner"><div className="copilot-heading"><div className="copilot-icon"><Sparkles size={16} /></div><div><strong>AI Copilot</strong><span>Your study companion</span></div><button className="subtle-icon" onClick={() => setShowCopilot(false)} aria-label="Close copilot"><X size={16} /></button></div><div className="copilot-status"><span className="status-sparkle"><Sparkles size={13} /></span><span>{isStreaming ? hasStreamingToken ? "Copilot is responding..." : "Copilot is thinking..." : "Ready when you are"}</span>{isStreaming ? <LoaderCircle className="spin" size={13} /> : <span className="status-indicator" />}</div><div className="copilot-content">{answer ? <motion.div className="ai-answer" initial={{ opacity: 0 }} animate={{ opacity: 1 }}><div className="ai-answer-label"><span><Bot size={14} /> STUDY COPILOT</span><button className="subtle-icon" onClick={() => navigator.clipboard?.writeText(answer)} title="Copy answer"><Check size={14} /></button></div><div className="answer-markdown"><MarkdownContent content={answer} /><span className="stream-cursor" /></div>{sources.length > 0 && <div className="sources-list"><strong>Sources</strong>{sources.map((source, index) => <span key={`${source.filename}-${index}`}><FileText size={13} /> {source.filename} · p. {source.page}</span>)}</div>}{beyondPdfExplanation && <div className="supplementary-explanation"><strong>Supplementary context · beyond the PDF</strong><MarkdownContent content={beyondPdfExplanation} /></div>}</motion.div> : <div className="copilot-welcome"><div className="copilot-illustration"><div className="illustration-orbit orbit-one" /><div className="illustration-orbit orbit-two" /><div className="illustration-center"><Sparkles size={23} /></div><span className="orbit-star star-one">✦</span><span className="orbit-star star-two">✧</span></div><span className="eyebrow">YOUR PERSONAL STUDY GUIDE</span><h3>What are we learning today?</h3><p>Ask a question about your course material. I’ll help you break it down.</p><div className="suggestion-list"><button onClick={() => setQuestion("Can you summarize the key concepts?")}>✦ &nbsp; Summarize key concepts</button><button onClick={() => setQuestion("Quiz me on the important ideas")}>⌁ &nbsp; Quiz me on this topic</button></div></div>}</div><form className="copilot-composer" onSubmit={streamAnswer}><textarea value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask anything about your materials..." rows={2} disabled={!activeRoom || isStreaming} /><label className="beyond-pdf-toggle"><input type="checkbox" checked={forceBeyondPdf} onChange={(event) => setForceBeyondPdf(event.target.checked)} disabled={isStreaming} /> Add a separate explanation beyond the PDF</label><div><span><Sparkles size={12} /> AI can make mistakes</span><button type="submit" disabled={!question.trim() || !activeRoom || isStreaming} aria-label="Ask copilot">{isStreaming ? <LoaderCircle className="spin" size={15} /> : <Send size={15} />}</button></div></form><div className="copilot-bottom"><span className="ai-orb-small"><Sparkles size={12} /></span><span>PDF answer and extra context stay separate</span><button className="subtle-icon"><Settings2 size={14} /></button></div></div></motion.aside>}
         </AnimatePresence>
       </div>
       <AnimatePresence>{showMembers && <motion.div className="members-popover" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }}><div className="popover-heading">In this room <button className="subtle-icon" onClick={() => setShowMembers(false)}><X size={15} /></button></div>{members.map((person) => <div className="member-line" key={person.id}><span className="avatar avatar-other">{person.name.slice(0, 1).toUpperCase()}</span><span>{person.name}{person.id === user?.id ? " (you)" : ""}</span><i /></div>)}{!members.length && <span className="empty-small">No one else is here just yet.</span>}</motion.div>}</AnimatePresence>

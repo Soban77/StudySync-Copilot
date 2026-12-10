@@ -1,0 +1,1588 @@
+{
+  "complete": true,
+  "generated_at": "2026-11-21T22:49:08.494825+00:00",
+  "answer_model": "openai/gpt-oss-120b",
+  "judge_models": [
+    "openai/gpt-oss-20b",
+    "qwen/qwen3.8-27b"
+  ],
+  "metrics": [
+    "context_precision",
+    "context_recall",
+    "faithfulness",
+    "answer_accuracy"
+  ],
+  "retrieval": {
+    "method": "similarity_search",
+    "k": 5
+  },
+  "metric_notes": "Out-of-context context precision/recall score whether retrieved chunks avoid falsely supporting the absent topic; answer accuracy scores appropriate abstention.",
+  "dataset_sha256": "54ec161076ec3c2aa2693aecdeb47d2c7108bbe636db3e0e5a259ddfd95601b3",
+  "pdf_sha256": "afe65c3a5d6ea3b97fc9c4b72fc6cef598f0dce9625e8f42a4177577c8b56001",
+  "summary": {
+    "count": 25,
+    "context_precision": 0.638,
+    "context_recall": 0.918,
+    "faithfulness": 0.968,
+    "answer_accuracy": 0.972,
+    "per_category": {
+      "factual": {
+        "count": 12,
+        "context_precision": 0.7042,
+        "context_recall": 0.9708,
+        "faithfulness": 0.9625,
+        "answer_accuracy": 0.9625
+      },
+      "multi_hop": {
+        "count": 8,
+        "context_precision": 0.9375,
+        "context_recall": 0.9125,
+        "faithfulness": 0.9562,
+        "answer_accuracy": 0.9688
+      },
+      "out_of_context": {
+        "count": 5,
+        "context_precision": 0.0,
+        "context_recall": 0.8,
+        "faithfulness": 1.0,
+        "answer_accuracy": 1.0
+      }
+    }
+  },
+  "results": [
+    {
+      "id": "F01",
+      "category": "factual",
+      "question": "What are two goals of an operating system?",
+      "expected_answer": "An operating system manages and shares hardware resources, provides convenient abstractions for applications, and protects programs from one another. Any two of these goals are correct.",
+      "expected_pages": [
+        1
+      ],
+      "is_out_of_context": false,
+      "retrieved_chunks": [
+        {
+          "rank": 1,
+          "page": 1,
+          "text": "1. Operating System Foundations\nAn operating system (OS) is the software layer that manages computer hardware and provides services to application programs. Its\ngoals include sharing processor and memory resources, offering convenient abstractions, and protecting programs from one another.\nThe kernel is the privileged core of the OS; system utilities and applications run outside the kernel.\nModern processors provide at least two execution modes. User mode restricts instructions that could directly control devices or alter\nprotection settings. Kernel mode permits the OS to perform those operations. A program requests a protected service through a\nsystem call, which causes a controlled trap into the kernel. The kernel checks the request, performs or schedules the operation, and\nreturns a result to user mode."
+        },
+        {
+          "rank": 2,
+          "page": 1,
+          "text": "returns a result to user mode.\nAn interrupt is a signal that makes the processor pause its current instruction stream and transfer control to a handler. Hardware\ndevices use interrupts to report events such as completed input or output. A system call is initiated by a running program; a\nhardware interrupt is asynchronous to that program. Both transfer execution to privileged OS code, but their causes differ.\nThe OS exposes abstractions such as processes, files, and virtual memory so applications need not manage device registers directly.\nResource management must also balance efficiency with isolation: one process should not read another process's protected memory\nor issue arbitrary device commands. The kernel is the trusted component that enforces these rules.\nOperating Systems - StudySpace Baseline Handout\nPage 1 of 10"
+        },
+        {
+          "rank": 3,
+          "page": 10,
+          "text": "The OS can handle device input and output with programmed I/O, interrupts, or direct memory access (DMA). With DMA, a device\ncontroller transfers a block between the device and memory with limited CPU involvement. The controller typically raises an\ninterrupt when the transfer completes, allowing the OS to process completion and wake a waiting process.\nBuffering temporarily holds data while it moves between components with different speeds or transfer sizes. Caching retains a copy\nbecause it may be requested again. Journaling uses an ordered log of file-system updates to recover metadata consistency after a\ncrash. These techniques solve related but distinct I/O and reliability problems.\nOperating Systems - StudySpace Baseline Handout\nPage 10 of 10"
+        },
+        {
+          "rank": 4,
+          "page": 2,
+          "text": "2. Processes and Context Switching\nA process is a program in execution together with its current state and allocated resources. The OS represents each process with a\nprocess control block (PCB). A PCB commonly records the process identifier, current state, program counter, CPU registers,\nscheduling information, memory-management data, and open-file information.\nA process moves through states during its lifetime. A new process is being created. A ready process can run but is waiting for a\nCPU. A running process currently owns a processor. A blocked process is waiting for an event, often completion of input or output,\nand cannot make progress on the CPU. A terminated process has finished or has been stopped.\nA context switch occurs when the OS stops one process and arranges for another to run. The kernel saves the outgoing process's"
+        },
+        {
+          "rank": 5,
+          "page": 9,
+          "text": "Many file systems group blocks into extents, which describe runs of adjacent blocks and combine compact metadata with efficient\nsequential access. Caches keep recently used file-system data in memory to avoid repeated storage operations. Buffering and\ncaching serve different purposes: buffering accommodates data transfer, while caching retains copies for likely reuse.\nA journaling file system records intended metadata updates in a journal before applying them to the main structures. After a crash,\nthe system can replay or discard incomplete transactions to restore a consistent metadata state. Journaling improves recovery from\ninterruption but does not replace backups or guarantee that every recent user-data write has reached durable storage.\nOperating Systems - StudySpace Baseline Handout\nPage 9 of 10"
+        }
+      ],
+      "sources": [
+        {
+          "filename": "sample_notes.pdf",
+          "page": 1
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 10
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 2
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 9
+        }
+      ],
+      "answer": "Two of the operating system\u2019s goals are  \n\n1. **Sharing processor and memory resources** among multiple programs, and  \n2. **Protecting programs from one another** so that one process cannot corrupt or read another\u2019s protected memory.  \n\nThese goals are listed in the introductory notes on OS foundations\u3010sample_notes.pdf, p.\u202f1\u3011.",
+      "judge_model": "openai/gpt-oss-20b",
+      "scores": {
+        "context_precision": 1.0,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_accuracy": 1.0,
+        "reasoning": "The answer correctly lists two OS goals that match the reference and are supported by the retrieved page\u202f1. No irrelevant or unsupported claims are present."
+      }
+    },
+    {
+      "id": "F02",
+      "category": "factual",
+      "question": "What is the role of kernel mode?",
+      "expected_answer": "Kernel mode is the privileged processor mode in which the operating system can perform protected operations such as controlling devices and changing protection settings.",
+      "expected_pages": [
+        1
+      ],
+      "is_out_of_context": false,
+      "retrieved_chunks": [
+        {
+          "rank": 1,
+          "page": 1,
+          "text": "1. Operating System Foundations\nAn operating system (OS) is the software layer that manages computer hardware and provides services to application programs. Its\ngoals include sharing processor and memory resources, offering convenient abstractions, and protecting programs from one another.\nThe kernel is the privileged core of the OS; system utilities and applications run outside the kernel.\nModern processors provide at least two execution modes. User mode restricts instructions that could directly control devices or alter\nprotection settings. Kernel mode permits the OS to perform those operations. A program requests a protected service through a\nsystem call, which causes a controlled trap into the kernel. The kernel checks the request, performs or schedules the operation, and\nreturns a result to user mode."
+        },
+        {
+          "rank": 2,
+          "page": 1,
+          "text": "returns a result to user mode.\nAn interrupt is a signal that makes the processor pause its current instruction stream and transfer control to a handler. Hardware\ndevices use interrupts to report events such as completed input or output. A system call is initiated by a running program; a\nhardware interrupt is asynchronous to that program. Both transfer execution to privileged OS code, but their causes differ.\nThe OS exposes abstractions such as processes, files, and virtual memory so applications need not manage device registers directly.\nResource management must also balance efficiency with isolation: one process should not read another process's protected memory\nor issue arbitrary device commands. The kernel is the trusted component that enforces these rules.\nOperating Systems - StudySpace Baseline Handout\nPage 1 of 10"
+        },
+        {
+          "rank": 3,
+          "page": 10,
+          "text": "The OS can handle device input and output with programmed I/O, interrupts, or direct memory access (DMA). With DMA, a device\ncontroller transfers a block between the device and memory with limited CPU involvement. The controller typically raises an\ninterrupt when the transfer completes, allowing the OS to process completion and wake a waiting process.\nBuffering temporarily holds data while it moves between components with different speeds or transfer sizes. Caching retains a copy\nbecause it may be requested again. Journaling uses an ordered log of file-system updates to recover metadata consistency after a\ncrash. These techniques solve related but distinct I/O and reliability problems.\nOperating Systems - StudySpace Baseline Handout\nPage 10 of 10"
+        },
+        {
+          "rank": 4,
+          "page": 2,
+          "text": "2. Processes and Context Switching\nA process is a program in execution together with its current state and allocated resources. The OS represents each process with a\nprocess control block (PCB). A PCB commonly records the process identifier, current state, program counter, CPU registers,\nscheduling information, memory-management data, and open-file information.\nA process moves through states during its lifetime. A new process is being created. A ready process can run but is waiting for a\nCPU. A running process currently owns a processor. A blocked process is waiting for an event, often completion of input or output,\nand cannot make progress on the CPU. A terminated process has finished or has been stopped.\nA context switch occurs when the OS stops one process and arranges for another to run. The kernel saves the outgoing process's"
+        },
+        {
+          "rank": 5,
+          "page": 2,
+          "text": "A context switch occurs when the OS stops one process and arranges for another to run. The kernel saves the outgoing process's\nprogram counter and registers in its PCB, selects a ready process, restores that process's saved state, and returns to it. Switching has\na cost: time spent saving and restoring state is overhead rather than application work.\nIf a running process requests input and must wait, the OS can mark it blocked and select a different ready process. When the device\nsignals completion, the OS can move the waiting process back to the ready state. A blocked process is not the same as a ready\nprocess: the former awaits an event, while the latter is eligible to be scheduled immediately.\nOperating Systems - StudySpace Baseline Handout\nPage 2 of 10"
+        }
+      ],
+      "sources": [
+        {
+          "filename": "sample_notes.pdf",
+          "page": 1
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 10
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 2
+        }
+      ],
+      "answer": "Kernel mode is the privileged execution state in which the operating system\u2019s core (the kernel) runs. While a program in user mode is restricted from executing instructions that could directly control hardware or change protection settings, code executing in kernel mode is allowed to perform those operations. This privileged mode lets the kernel handle system calls, service hardware interrupts, manipulate device registers, manage memory protection, and enforce isolation between processes\u202f\u2014\u202ftasks that ordinary user\u2011mode programs cannot do.  \n\n**Citation:**\u202f[Sample\u202fNotes.pdf, p.\u202f1] shows that \u201cUser mode restricts instructions that could directly control devices or alter protection settings. Kernel mode permits the OS to perform those operations\u2026 The kernel is the privileged core of the OS.\u201d",
+      "judge_model": "openai/gpt-oss-20b",
+      "scores": {
+        "context_precision": 0.4,
+        "context_recall": 1.0,
+        "faithfulness": 0.9,
+        "answer_accuracy": 0.9,
+        "reasoning": "Two of the five retrieved chunks (page\u202f1) are relevant; the others are unrelated, giving a precision of 0.4. Page\u202f1 is fully covered, so recall is 1.0. The answer cites page\u202f1 and accurately reflects its content, earning high faithfulness and accuracy scores."
+      }
+    },
+    {
+      "id": "F03",
+      "category": "factual",
+      "question": "Name four kinds of information commonly recorded in a process control block.",
+      "expected_answer": "A PCB commonly records a process identifier, state, program counter, CPU registers, scheduling information, memory-management data, and open-file information. Any four are sufficient.",
+      "expected_pages": [
+        2
+      ],
+      "is_out_of_context": false,
+      "retrieved_chunks": [
+        {
+          "rank": 1,
+          "page": 2,
+          "text": "2. Processes and Context Switching\nA process is a program in execution together with its current state and allocated resources. The OS represents each process with a\nprocess control block (PCB). A PCB commonly records the process identifier, current state, program counter, CPU registers,\nscheduling information, memory-management data, and open-file information.\nA process moves through states during its lifetime. A new process is being created. A ready process can run but is waiting for a\nCPU. A running process currently owns a processor. A blocked process is waiting for an event, often completion of input or output,\nand cannot make progress on the CPU. A terminated process has finished or has been stopped.\nA context switch occurs when the OS stops one process and arranges for another to run. The kernel saves the outgoing process's"
+        },
+        {
+          "rank": 2,
+          "page": 2,
+          "text": "A context switch occurs when the OS stops one process and arranges for another to run. The kernel saves the outgoing process's\nprogram counter and registers in its PCB, selects a ready process, restores that process's saved state, and returns to it. Switching has\na cost: time spent saving and restoring state is overhead rather than application work.\nIf a running process requests input and must wait, the OS can mark it blocked and select a different ready process. When the device\nsignals completion, the OS can move the waiting process back to the ready state. A blocked process is not the same as a ready\nprocess: the former awaits an event, while the latter is eligible to be scheduled immediately.\nOperating Systems - StudySpace Baseline Handout\nPage 2 of 10"
+        },
+        {
+          "rank": 3,
+          "page": 4,
+          "text": "interrupt returns control to the OS and the process is placed at the end of the ready queue. A very large quantum approaches FCFS\nbehavior; a very small quantum improves response but increases context-switch overhead.\nTurnaround time is the elapsed time from submission to completion. Waiting time is the total time spent in the ready queue.\nResponse time is the time from submission until the process first receives the CPU. These measures are different: a process can\nrespond quickly but still have a long turnaround time if it later waits or performs lengthy work.\nOperating Systems - StudySpace Baseline Handout\nPage 4 of 10"
+        },
+        {
+          "rank": 4,
+          "page": 3,
+          "text": "3. Threads and Concurrency\nA thread is an execution path within a process. Threads in the same process share its address space and resources, including code,\nglobal data, and open files. Each thread has its own program counter, register set, and stack. Creating or switching between threads\nwithin one process can be less expensive than switching between processes.\nConcurrency means that multiple activities make progress during overlapping periods; on a single processor they may take turns,\nwhile multiple processors can execute them at the same time. A race condition occurs when a result depends on the timing or\ninterleaving of operations that access shared data.\nA critical section is code that accesses shared state and therefore must not be executed concurrently by conflicting threads. A correct"
+        },
+        {
+          "rank": 5,
+          "page": 4,
+          "text": "4. CPU Scheduling\nThe CPU scheduler chooses a process from the ready queue. Scheduling policies trade off throughput, fairness, waiting time, and\nresponsiveness. In first-come, first-served (FCFS), the process that arrived earliest runs first; a long job can make short jobs wait\nbehind it.\nShortest-job-first (SJF) selects the ready job with the smallest expected CPU burst. When burst lengths are known, SJF minimizes\naverage waiting time for a batch of jobs, but long jobs may starve if short jobs keep arriving. Real systems often estimate future\nbursts rather than knowing them exactly.\nRound robin (RR) assigns each ready process a time quantum. If a process does not finish before its quantum expires, a timer\ninterrupt returns control to the OS and the process is placed at the end of the ready queue. A very large quantum approaches FCFS"
+        }
+      ],
+      "sources": [
+        {
+          "filename": "sample_notes.pdf",
+          "page": 2
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 4
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 3
+        }
+      ],
+      "answer": "Four typical fields stored in a process control block (PCB) are:\n\n1. **Process identifier (PID)** \u2013 a unique ID for the process.  \n2. **Current state** \u2013 e.g., ready, running, blocked, or terminated.  \n3. **Program counter** \u2013 the address of the next instruction to execute.  \n4. **CPU registers** \u2013 the saved contents of the processor registers for the process.  \n\nThese items are listed among the common PCB contents in the course notes\u3010sample_notes.pdf, p.\u202f2\u3011.",
+      "judge_model": "openai/gpt-oss-20b",
+      "scores": {
+        "context_precision": 0.6,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_accuracy": 1.0,
+        "reasoning": "The answer lists four valid PCB fields and cites page\u202f2 of the source, matching the reference. The retrieved set contains one irrelevant page (page\u202f4) and one partially relevant (page\u202f3), so precision is moderate. Recall is perfect because page\u202f2 is retrieved. Faithfulness and accuracy are full because the answer is directly supported by the source and correct."
+      }
+    },
+    {
+      "id": "F04",
+      "category": "factual",
+      "question": "How does a blocked process differ from a ready process?",
+      "expected_answer": "A blocked process is waiting for an event, often I/O completion, and cannot currently progress on the CPU. A ready process is able to run but is waiting for a CPU.",
+      "expected_pages": [
+        2
+      ],
+      "is_out_of_context": false,
+      "retrieved_chunks": [
+        {
+          "rank": 1,
+          "page": 2,
+          "text": "A context switch occurs when the OS stops one process and arranges for another to run. The kernel saves the outgoing process's\nprogram counter and registers in its PCB, selects a ready process, restores that process's saved state, and returns to it. Switching has\na cost: time spent saving and restoring state is overhead rather than application work.\nIf a running process requests input and must wait, the OS can mark it blocked and select a different ready process. When the device\nsignals completion, the OS can move the waiting process back to the ready state. A blocked process is not the same as a ready\nprocess: the former awaits an event, while the latter is eligible to be scheduled immediately.\nOperating Systems - StudySpace Baseline Handout\nPage 2 of 10"
+        },
+        {
+          "rank": 2,
+          "page": 2,
+          "text": "2. Processes and Context Switching\nA process is a program in execution together with its current state and allocated resources. The OS represents each process with a\nprocess control block (PCB). A PCB commonly records the process identifier, current state, program counter, CPU registers,\nscheduling information, memory-management data, and open-file information.\nA process moves through states during its lifetime. A new process is being created. A ready process can run but is waiting for a\nCPU. A running process currently owns a processor. A blocked process is waiting for an event, often completion of input or output,\nand cannot make progress on the CPU. A terminated process has finished or has been stopped.\nA context switch occurs when the OS stops one process and arranges for another to run. The kernel saves the outgoing process's"
+        },
+        {
+          "rank": 3,
+          "page": 4,
+          "text": "interrupt returns control to the OS and the process is placed at the end of the ready queue. A very large quantum approaches FCFS\nbehavior; a very small quantum improves response but increases context-switch overhead.\nTurnaround time is the elapsed time from submission to completion. Waiting time is the total time spent in the ready queue.\nResponse time is the time from submission until the process first receives the CPU. These measures are different: a process can\nrespond quickly but still have a long turnaround time if it later waits or performs lengthy work.\nOperating Systems - StudySpace Baseline Handout\nPage 4 of 10"
+        },
+        {
+          "rank": 4,
+          "page": 6,
+          "text": "6. Deadlocks\nA deadlock is a situation in which a set of processes or threads are permanently blocked, each waiting for a resource or event that\nanother member of the set must provide. A resource-allocation graph can help show which processes hold resources and which are\nwaiting for them.\nFour conditions must hold simultaneously for a resource deadlock: mutual exclusion, where a resource is usable by only one process\nat a time; hold and wait, where a process holds resources while requesting more; no preemption, where resources cannot be forcibly\ntaken away; and circular wait, where a cycle of processes each waits for a resource held by the next process in the cycle.\nDeadlock prevention designs the system so at least one of the four conditions cannot hold. For example, a global ordering for"
+        },
+        {
+          "rank": 5,
+          "page": 4,
+          "text": "4. CPU Scheduling\nThe CPU scheduler chooses a process from the ready queue. Scheduling policies trade off throughput, fairness, waiting time, and\nresponsiveness. In first-come, first-served (FCFS), the process that arrived earliest runs first; a long job can make short jobs wait\nbehind it.\nShortest-job-first (SJF) selects the ready job with the smallest expected CPU burst. When burst lengths are known, SJF minimizes\naverage waiting time for a batch of jobs, but long jobs may starve if short jobs keep arriving. Real systems often estimate future\nbursts rather than knowing them exactly.\nRound robin (RR) assigns each ready process a time quantum. If a process does not finish before its quantum expires, a timer\ninterrupt returns control to the OS and the process is placed at the end of the ready queue. A very large quantum approaches FCFS"
+        }
+      ],
+      "sources": [
+        {
+          "filename": "sample_notes.pdf",
+          "page": 2
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 4
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 6
+        }
+      ],
+      "answer": "A blocked process is one that is waiting for some event (such as I/O completion) and therefore cannot make progress on the CPU. It remains in the blocked state until the event occurs, at which point the OS moves it back to the ready queue. In contrast, a ready process is not waiting for any external event; it is eligible to be scheduled on the CPU immediately whenever the scheduler selects it.  \n\n**Citation:**\u202f[ sample_notes.pdf, p.\u202f2 ] \u2013 \u201cA blocked process is not the same as a ready process: the former awaits an event, while the latter is eligible to be scheduled immediately.\u201d",
+      "judge_model": "openai/gpt-oss-20b",
+      "scores": {
+        "context_precision": 0.4,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_accuracy": 1.0,
+        "reasoning": "The answer correctly states that a blocked process waits for an event and cannot run, while a ready process is eligible for CPU scheduling, matching the reference. It cites page\u202f2, which contains the relevant text, so faithfulness and recall are perfect. Only two of the five retrieved chunks (pages\u202f2 and\u202f4) are directly relevant, giving a precision of 2/5=0.4."
+      }
+    },
+    {
+      "id": "F05",
+      "category": "factual",
+      "question": "Which execution resources are private to each thread, and which are shared by threads in one process?",
+      "expected_answer": "Each thread has its own program counter, registers, and stack. Threads in the same process share the address space and resources such as code, global data, and open files.",
+      "expected_pages": [
+        3
+      ],
+      "is_out_of_context": false,
+      "retrieved_chunks": [
+        {
+          "rank": 1,
+          "page": 3,
+          "text": "3. Threads and Concurrency\nA thread is an execution path within a process. Threads in the same process share its address space and resources, including code,\nglobal data, and open files. Each thread has its own program counter, register set, and stack. Creating or switching between threads\nwithin one process can be less expensive than switching between processes.\nConcurrency means that multiple activities make progress during overlapping periods; on a single processor they may take turns,\nwhile multiple processors can execute them at the same time. A race condition occurs when a result depends on the timing or\ninterleaving of operations that access shared data.\nA critical section is code that accesses shared state and therefore must not be executed concurrently by conflicting threads. A correct"
+        },
+        {
+          "rank": 2,
+          "page": 2,
+          "text": "2. Processes and Context Switching\nA process is a program in execution together with its current state and allocated resources. The OS represents each process with a\nprocess control block (PCB). A PCB commonly records the process identifier, current state, program counter, CPU registers,\nscheduling information, memory-management data, and open-file information.\nA process moves through states during its lifetime. A new process is being created. A ready process can run but is waiting for a\nCPU. A running process currently owns a processor. A blocked process is waiting for an event, often completion of input or output,\nand cannot make progress on the CPU. A terminated process has finished or has been stopped.\nA context switch occurs when the OS stops one process and arranges for another to run. The kernel saves the outgoing process's"
+        },
+        {
+          "rank": 3,
+          "page": 3,
+          "text": "A critical section is code that accesses shared state and therefore must not be executed concurrently by conflicting threads. A correct\ncritical-section solution aims for mutual exclusion, progress when the section is free, and bounded waiting so a thread is not\npostponed forever. A mutex is a lock that a thread acquires before entering and releases after leaving the protected section.\nFor example, two threads that both read a shared counter, add one, and write it back can lose an update if their steps interleave.\nProtecting the read-modify-write sequence with the same mutex makes it appear indivisible to the competing threads. Locking\nunrelated operations unnecessarily can reduce concurrency.\nOperating Systems - StudySpace Baseline Handout\nPage 3 of 10"
+        },
+        {
+          "rank": 4,
+          "page": 7,
+          "text": "available without another page-table memory access. On a TLB miss, the processor or OS obtains the mapping from the page table\nand may cache it in the TLB. A TLB miss is not automatically a page fault.\nAddress translation also checks access permissions. A write to a read-only page or an access to an unmapped address can raise a\nprotection exception. Separate address spaces and page permissions help isolate processes while allowing the OS to share selected\nread-only pages.\nOperating Systems - StudySpace Baseline Handout\nPage 7 of 10"
+        },
+        {
+          "rank": 5,
+          "page": 6,
+          "text": "6. Deadlocks\nA deadlock is a situation in which a set of processes or threads are permanently blocked, each waiting for a resource or event that\nanother member of the set must provide. A resource-allocation graph can help show which processes hold resources and which are\nwaiting for them.\nFour conditions must hold simultaneously for a resource deadlock: mutual exclusion, where a resource is usable by only one process\nat a time; hold and wait, where a process holds resources while requesting more; no preemption, where resources cannot be forcibly\ntaken away; and circular wait, where a cycle of processes each waits for a resource held by the next process in the cycle.\nDeadlock prevention designs the system so at least one of the four conditions cannot hold. For example, a global ordering for"
+        }
+      ],
+      "sources": [
+        {
+          "filename": "sample_notes.pdf",
+          "page": 3
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 2
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 7
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 6
+        }
+      ],
+      "answer": "**Private to each thread**\n\n- **Program counter** \u2013 each thread keeps its own point of execution.  \n- **Register set** \u2013 the CPU registers (e.g., general\u2011purpose registers) are saved and restored per thread.  \n- **Stack** \u2013 each thread has its own call stack for function calls and local variables.  \n\nThese items are listed in the description of a thread: \u201cEach thread has its own program counter, register set, and stack\u201d\u3010sample_notes.pdf, p.\u202f3\u3011.\n\n**Shared by all threads in the same process**\n\n- **Address space** \u2013 the code segment, global (static) data, and the overall virtual memory layout are common to every thread.  \n- **Open files and other OS\u2011managed resources** \u2013 threads inherit the process\u2019s file descriptors and other resource handles.  \n\nThe notes state that \u201cThreads in the same process share its address space and resources, including code, global data, and open files\u201d\u3010sample_notes.pdf, p.\u202f3\u3011.  \n\nThus, a thread\u2019s execution state (PC, registers, stack) is private, while the process\u2019s memory image, code, global data, and open files are shared among its threads.",
+      "judge_model": "openai/gpt-oss-20b",
+      "scores": {
+        "context_precision": 0.95,
+        "context_recall": 0.95,
+        "faithfulness": 0.95,
+        "answer_accuracy": 0.95,
+        "reasoning": "The answer cites page\u202f3, the only expected page, and accurately lists private (PC, registers, stack) and shared (address space, code, global data, open files) resources. All metrics are high because the retrieved chunk fully supports the answer and no unsupported claims are made."
+      }
+    },
+    {
+      "id": "F06",
+      "category": "factual",
+      "question": "What three properties should a correct critical-section solution aim to provide?",
+      "expected_answer": "It should provide mutual exclusion, progress when the critical section is free, and bounded waiting so a thread is not postponed indefinitely.",
+      "expected_pages": [
+        3
+      ],
+      "is_out_of_context": false,
+      "retrieved_chunks": [
+        {
+          "rank": 1,
+          "page": 3,
+          "text": "A critical section is code that accesses shared state and therefore must not be executed concurrently by conflicting threads. A correct\ncritical-section solution aims for mutual exclusion, progress when the section is free, and bounded waiting so a thread is not\npostponed forever. A mutex is a lock that a thread acquires before entering and releases after leaving the protected section.\nFor example, two threads that both read a shared counter, add one, and write it back can lose an update if their steps interleave.\nProtecting the read-modify-write sequence with the same mutex makes it appear indivisible to the competing threads. Locking\nunrelated operations unnecessarily can reduce concurrency.\nOperating Systems - StudySpace Baseline Handout\nPage 3 of 10"
+        },
+        {
+          "rank": 2,
+          "page": 3,
+          "text": "3. Threads and Concurrency\nA thread is an execution path within a process. Threads in the same process share its address space and resources, including code,\nglobal data, and open files. Each thread has its own program counter, register set, and stack. Creating or switching between threads\nwithin one process can be less expensive than switching between processes.\nConcurrency means that multiple activities make progress during overlapping periods; on a single processor they may take turns,\nwhile multiple processors can execute them at the same time. A race condition occurs when a result depends on the timing or\ninterleaving of operations that access shared data.\nA critical section is code that accesses shared state and therefore must not be executed concurrently by conflicting threads. A correct"
+        },
+        {
+          "rank": 3,
+          "page": 6,
+          "text": "6. Deadlocks\nA deadlock is a situation in which a set of processes or threads are permanently blocked, each waiting for a resource or event that\nanother member of the set must provide. A resource-allocation graph can help show which processes hold resources and which are\nwaiting for them.\nFour conditions must hold simultaneously for a resource deadlock: mutual exclusion, where a resource is usable by only one process\nat a time; hold and wait, where a process holds resources while requesting more; no preemption, where resources cannot be forcibly\ntaken away; and circular wait, where a cycle of processes each waits for a resource held by the next process in the cycle.\nDeadlock prevention designs the system so at least one of the four conditions cannot hold. For example, a global ordering for"
+        },
+        {
+          "rank": 4,
+          "page": 5,
+          "text": "5. Synchronization with Semaphores\nA semaphore is a synchronization object with an integer value and atomic operations commonly named wait and signal. A wait\noperation decrements the value when a resource is available; otherwise the calling thread waits. A signal operation increments the\nvalue and may wake a waiting thread. Atomicity prevents two threads from observing an inconsistent update to the semaphore\nitself.\nA counting semaphore can represent several identical available resources. A binary semaphore has values used to represent\navailability or unavailability and can be used to guard a critical section. A mutex is usually preferable for ordinary mutual exclusion\nbecause it records ownership and has clearer lock-and-unlock semantics.\nIn the bounded-buffer producer-consumer problem, producers add items to a finite buffer and consumers remove them. A"
+        },
+        {
+          "rank": 5,
+          "page": 6,
+          "text": "Deadlock prevention designs the system so at least one of the four conditions cannot hold. For example, a global ordering for\nacquiring locks can prevent circular wait. Prevention may limit resource use or reduce concurrency. Deadlock avoidance instead\nexamines a proposed allocation and grants it only if the resulting state remains safe.\nA safe state is one in which there is some order for all processes to finish, given the resources currently available and the maximum\nremaining demands they may declare. The Banker's algorithm tests for such an order before approving a request. Avoidance needs\ninformation about maximum demands and is distinct from prevention, which removes a necessary deadlock condition in advance.\nOperating Systems - StudySpace Baseline Handout\nPage 6 of 10"
+        }
+      ],
+      "sources": [
+        {
+          "filename": "sample_notes.pdf",
+          "page": 3
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 6
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 5
+        }
+      ],
+      "answer": "A correct critical\u2011section solution must guarantee three things:\n\n1. **Mutual exclusion** \u2013 only one thread can be inside the critical section at a time.  \n2. **Progress** \u2013 if the critical section is free, some thread that wants to enter it will eventually be allowed to do so.  \n3. **Bounded waiting** \u2013 a thread that wants to enter the critical section will not be postponed indefinitely; there is a limit on how long it may have to wait.  \n\nThese three properties are listed in the course notes on page\u202f3 of *sample_notes.pdf*\u3010sample_notes.pdf, p. 3\u3011.",
+      "judge_model": "openai/gpt-oss-20b",
+      "scores": {
+        "context_precision": 0.95,
+        "context_recall": 0.95,
+        "faithfulness": 0.95,
+        "answer_accuracy": 0.95,
+        "reasoning": "The answer cites page\u202f3, which contains the exact three properties. All retrieved text supports the answer, and no unsupported claims are made. The answer is correct and complete."
+      }
+    },
+    {
+      "id": "F07",
+      "category": "factual",
+      "question": "In round-robin scheduling, what happens when a process's time quantum expires before it finishes?",
+      "expected_answer": "A timer interrupt returns control to the OS, which places the unfinished process at the end of the ready queue so another process can run.",
+      "expected_pages": [
+        4
+      ],
+      "is_out_of_context": false,
+      "retrieved_chunks": [
+        {
+          "rank": 1,
+          "page": 4,
+          "text": "interrupt returns control to the OS and the process is placed at the end of the ready queue. A very large quantum approaches FCFS\nbehavior; a very small quantum improves response but increases context-switch overhead.\nTurnaround time is the elapsed time from submission to completion. Waiting time is the total time spent in the ready queue.\nResponse time is the time from submission until the process first receives the CPU. These measures are different: a process can\nrespond quickly but still have a long turnaround time if it later waits or performs lengthy work.\nOperating Systems - StudySpace Baseline Handout\nPage 4 of 10"
+        },
+        {
+          "rank": 2,
+          "page": 4,
+          "text": "4. CPU Scheduling\nThe CPU scheduler chooses a process from the ready queue. Scheduling policies trade off throughput, fairness, waiting time, and\nresponsiveness. In first-come, first-served (FCFS), the process that arrived earliest runs first; a long job can make short jobs wait\nbehind it.\nShortest-job-first (SJF) selects the ready job with the smallest expected CPU burst. When burst lengths are known, SJF minimizes\naverage waiting time for a batch of jobs, but long jobs may starve if short jobs keep arriving. Real systems often estimate future\nbursts rather than knowing them exactly.\nRound robin (RR) assigns each ready process a time quantum. If a process does not finish before its quantum expires, a timer\ninterrupt returns control to the OS and the process is placed at the end of the ready queue. A very large quantum approaches FCFS"
+        },
+        {
+          "rank": 3,
+          "page": 2,
+          "text": "2. Processes and Context Switching\nA process is a program in execution together with its current state and allocated resources. The OS represents each process with a\nprocess control block (PCB). A PCB commonly records the process identifier, current state, program counter, CPU registers,\nscheduling information, memory-management data, and open-file information.\nA process moves through states during its lifetime. A new process is being created. A ready process can run but is waiting for a\nCPU. A running process currently owns a processor. A blocked process is waiting for an event, often completion of input or output,\nand cannot make progress on the CPU. A terminated process has finished or has been stopped.\nA context switch occurs when the OS stops one process and arranges for another to run. The kernel saves the outgoing process's"
+        },
+        {
+          "rank": 4,
+          "page": 2,
+          "text": "A context switch occurs when the OS stops one process and arranges for another to run. The kernel saves the outgoing process's\nprogram counter and registers in its PCB, selects a ready process, restores that process's saved state, and returns to it. Switching has\na cost: time spent saving and restoring state is overhead rather than application work.\nIf a running process requests input and must wait, the OS can mark it blocked and select a different ready process. When the device\nsignals completion, the OS can move the waiting process back to the ready state. A blocked process is not the same as a ready\nprocess: the former awaits an event, while the latter is eligible to be scheduled immediately.\nOperating Systems - StudySpace Baseline Handout\nPage 2 of 10"
+        },
+        {
+          "rank": 5,
+          "page": 6,
+          "text": "6. Deadlocks\nA deadlock is a situation in which a set of processes or threads are permanently blocked, each waiting for a resource or event that\nanother member of the set must provide. A resource-allocation graph can help show which processes hold resources and which are\nwaiting for them.\nFour conditions must hold simultaneously for a resource deadlock: mutual exclusion, where a resource is usable by only one process\nat a time; hold and wait, where a process holds resources while requesting more; no preemption, where resources cannot be forcibly\ntaken away; and circular wait, where a cycle of processes each waits for a resource held by the next process in the cycle.\nDeadlock prevention designs the system so at least one of the four conditions cannot hold. For example, a global ordering for"
+        }
+      ],
+      "sources": [
+        {
+          "filename": "sample_notes.pdf",
+          "page": 4
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 2
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 6
+        }
+      ],
+      "answer": "When the allotted time quantum ends and the process has not yet completed, a timer interrupt fires. The interrupt returns control to the operating system, which saves the process\u2019s state and then places that process at the **end of the ready queue** so it will be scheduled again later.\u202f[Sample\u202fNotes.pdf, p.\u202f4]",
+      "judge_model": "openai/gpt-oss-20b",
+      "scores": {
+        "context_precision": 0.95,
+        "context_recall": 0.95,
+        "faithfulness": 0.95,
+        "answer_accuracy": 0.95,
+        "reasoning": "The answer directly cites the relevant excerpt from page\u202f4, which states that a timer interrupt returns control to the OS and places the unfinished process at the end of the ready queue. This matches the expected content, so precision, recall, faithfulness, and accuracy are all high."
+      }
+    },
+    {
+      "id": "F08",
+      "category": "factual",
+      "question": "Define response time and turnaround time.",
+      "expected_answer": "Response time is the time from submission until the process first receives the CPU. Turnaround time is the elapsed time from submission to completion.",
+      "expected_pages": [
+        4
+      ],
+      "is_out_of_context": false,
+      "retrieved_chunks": [
+        {
+          "rank": 1,
+          "page": 4,
+          "text": "interrupt returns control to the OS and the process is placed at the end of the ready queue. A very large quantum approaches FCFS\nbehavior; a very small quantum improves response but increases context-switch overhead.\nTurnaround time is the elapsed time from submission to completion. Waiting time is the total time spent in the ready queue.\nResponse time is the time from submission until the process first receives the CPU. These measures are different: a process can\nrespond quickly but still have a long turnaround time if it later waits or performs lengthy work.\nOperating Systems - StudySpace Baseline Handout\nPage 4 of 10"
+        },
+        {
+          "rank": 2,
+          "page": 4,
+          "text": "4. CPU Scheduling\nThe CPU scheduler chooses a process from the ready queue. Scheduling policies trade off throughput, fairness, waiting time, and\nresponsiveness. In first-come, first-served (FCFS), the process that arrived earliest runs first; a long job can make short jobs wait\nbehind it.\nShortest-job-first (SJF) selects the ready job with the smallest expected CPU burst. When burst lengths are known, SJF minimizes\naverage waiting time for a batch of jobs, but long jobs may starve if short jobs keep arriving. Real systems often estimate future\nbursts rather than knowing them exactly.\nRound robin (RR) assigns each ready process a time quantum. If a process does not finish before its quantum expires, a timer\ninterrupt returns control to the OS and the process is placed at the end of the ready queue. A very large quantum approaches FCFS"
+        },
+        {
+          "rank": 3,
+          "page": 2,
+          "text": "2. Processes and Context Switching\nA process is a program in execution together with its current state and allocated resources. The OS represents each process with a\nprocess control block (PCB). A PCB commonly records the process identifier, current state, program counter, CPU registers,\nscheduling information, memory-management data, and open-file information.\nA process moves through states during its lifetime. A new process is being created. A ready process can run but is waiting for a\nCPU. A running process currently owns a processor. A blocked process is waiting for an event, often completion of input or output,\nand cannot make progress on the CPU. A terminated process has finished or has been stopped.\nA context switch occurs when the OS stops one process and arranges for another to run. The kernel saves the outgoing process's"
+        },
+        {
+          "rank": 4,
+          "page": 2,
+          "text": "A context switch occurs when the OS stops one process and arranges for another to run. The kernel saves the outgoing process's\nprogram counter and registers in its PCB, selects a ready process, restores that process's saved state, and returns to it. Switching has\na cost: time spent saving and restoring state is overhead rather than application work.\nIf a running process requests input and must wait, the OS can mark it blocked and select a different ready process. When the device\nsignals completion, the OS can move the waiting process back to the ready state. A blocked process is not the same as a ready\nprocess: the former awaits an event, while the latter is eligible to be scheduled immediately.\nOperating Systems - StudySpace Baseline Handout\nPage 2 of 10"
+        },
+        {
+          "rank": 5,
+          "page": 10,
+          "text": "10. Storage and Input/Output\nHard disk drives (HDDs) use rotating magnetic media and mechanical heads. Solid-state drives (SSDs) use flash memory and have\nno moving parts. Their performance characteristics differ: HDD access includes seek and rotational delay, while SSD access avoids\nthose mechanical delays but still has controller and flash-management costs.\nFor a disk with moving heads, FCFS services requests in arrival order. Shortest-seek-time first (SSTF) chooses the request nearest\nthe current head position and can delay distant requests. SCAN moves the head in one direction servicing requests, then reverses\ndirection, like an elevator. These policies trade average movement against fairness.\nThe OS can handle device input and output with programmed I/O, interrupts, or direct memory access (DMA). With DMA, a device"
+        }
+      ],
+      "sources": [
+        {
+          "filename": "sample_notes.pdf",
+          "page": 4
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 2
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 10
+        }
+      ],
+      "answer": "**Response time** \u2013 the interval from the moment a process is submitted (or becomes ready) until it first gets the CPU\u202f\u2014\u202fi.e., the time until the process\u2019s first execution begins\u3010sample_notes.pdf, p.\u202f4\u3011.  \n\n**Turnaround time** \u2013 the total elapsed time from when a process is submitted until it finishes execution (completion)\u3010sample_notes.pdf, p.\u202f4\u3011.",
+      "judge_model": "openai/gpt-oss-20b",
+      "scores": {
+        "context_precision": 0.2,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_accuracy": 1.0,
+        "reasoning": "Only one of the five retrieved chunks (page\u202f4) is relevant; the answer correctly cites that page and accurately defines both terms."
+      }
+    },
+    {
+      "id": "F09",
+      "category": "factual",
+      "question": "What do the wait and signal operations do on a semaphore?",
+      "expected_answer": "An atomic wait decrements the semaphore when a resource is available or blocks the caller otherwise. An atomic signal increments it and may wake a waiting thread.",
+      "expected_pages": [
+        5
+      ],
+      "is_out_of_context": false,
+      "retrieved_chunks": [
+        {
+          "rank": 1,
+          "page": 5,
+          "text": "5. Synchronization with Semaphores\nA semaphore is a synchronization object with an integer value and atomic operations commonly named wait and signal. A wait\noperation decrements the value when a resource is available; otherwise the calling thread waits. A signal operation increments the\nvalue and may wake a waiting thread. Atomicity prevents two threads from observing an inconsistent update to the semaphore\nitself.\nA counting semaphore can represent several identical available resources. A binary semaphore has values used to represent\navailability or unavailability and can be used to guard a critical section. A mutex is usually preferable for ordinary mutual exclusion\nbecause it records ownership and has clearer lock-and-unlock semantics.\nIn the bounded-buffer producer-consumer problem, producers add items to a finite buffer and consumers remove them. A"
+        },
+        {
+          "rank": 2,
+          "page": 5,
+          "text": "In the bounded-buffer producer-consumer problem, producers add items to a finite buffer and consumers remove them. A\nsemaphore named empty counts free slots; a semaphore named full counts occupied slots; a mutex protects modifications to the\nbuffer. A producer waits for an empty slot, locks the buffer, inserts an item, unlocks it, and signals full. A consumer performs the\ncomplementary sequence.\nSynchronization must protect the shared data as well as coordinate when work is allowed. Incorrect ordering can leave threads\nwaiting indefinitely or permit buffer underflow and overflow. Tests should include concurrent producers and consumers rather than\nonly single-threaded execution.\nOperating Systems - StudySpace Baseline Handout\nPage 5 of 10"
+        },
+        {
+          "rank": 3,
+          "page": 3,
+          "text": "A critical section is code that accesses shared state and therefore must not be executed concurrently by conflicting threads. A correct\ncritical-section solution aims for mutual exclusion, progress when the section is free, and bounded waiting so a thread is not\npostponed forever. A mutex is a lock that a thread acquires before entering and releases after leaving the protected section.\nFor example, two threads that both read a shared counter, add one, and write it back can lose an update if their steps interleave.\nProtecting the read-modify-write sequence with the same mutex makes it appear indivisible to the competing threads. Locking\nunrelated operations unnecessarily can reduce concurrency.\nOperating Systems - StudySpace Baseline Handout\nPage 3 of 10"
+        },
+        {
+          "rank": 4,
+          "page": 6,
+          "text": "6. Deadlocks\nA deadlock is a situation in which a set of processes or threads are permanently blocked, each waiting for a resource or event that\nanother member of the set must provide. A resource-allocation graph can help show which processes hold resources and which are\nwaiting for them.\nFour conditions must hold simultaneously for a resource deadlock: mutual exclusion, where a resource is usable by only one process\nat a time; hold and wait, where a process holds resources while requesting more; no preemption, where resources cannot be forcibly\ntaken away; and circular wait, where a cycle of processes each waits for a resource held by the next process in the cycle.\nDeadlock prevention designs the system so at least one of the four conditions cannot hold. For example, a global ordering for"
+        },
+        {
+          "rank": 5,
+          "page": 2,
+          "text": "A context switch occurs when the OS stops one process and arranges for another to run. The kernel saves the outgoing process's\nprogram counter and registers in its PCB, selects a ready process, restores that process's saved state, and returns to it. Switching has\na cost: time spent saving and restoring state is overhead rather than application work.\nIf a running process requests input and must wait, the OS can mark it blocked and select a different ready process. When the device\nsignals completion, the OS can move the waiting process back to the ready state. A blocked process is not the same as a ready\nprocess: the former awaits an event, while the latter is eligible to be scheduled immediately.\nOperating Systems - StudySpace Baseline Handout\nPage 2 of 10"
+        }
+      ],
+      "sources": [
+        {
+          "filename": "sample_notes.pdf",
+          "page": 5
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 3
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 6
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 2
+        }
+      ],
+      "answer": "The **wait** operation on a semaphore atomically decrements the semaphore\u2019s integer value when a resource is available; if no resource is free, the calling thread blocks and waits.  \nThe **signal** operation atomically increments the semaphore\u2019s value and can wake a thread that is waiting on the semaphore.  \n\n[ sample_notes.pdf, p.\u202f5 ]",
+      "judge_model": "openai/gpt-oss-20b",
+      "scores": {
+        "context_precision": 0.4,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_accuracy": 1.0,
+        "reasoning": "The answer correctly describes wait and signal using page\u202f5, giving full coverage (recall\u202f1.0) and perfect faithfulness. However, the retrieval included three irrelevant pages (3,\u202f6,\u202f2), so precision is only 2/5\u202f=\u202f0.4. The answer is accurate and not out\u2011of\u2011context."
+      }
+    },
+    {
+      "id": "F10",
+      "category": "factual",
+      "question": "List the four conditions that must hold simultaneously for a resource deadlock.",
+      "expected_answer": "Mutual exclusion, hold and wait, no preemption, and circular wait.",
+      "expected_pages": [
+        6
+      ],
+      "is_out_of_context": false,
+      "retrieved_chunks": [
+        {
+          "rank": 1,
+          "page": 6,
+          "text": "6. Deadlocks\nA deadlock is a situation in which a set of processes or threads are permanently blocked, each waiting for a resource or event that\nanother member of the set must provide. A resource-allocation graph can help show which processes hold resources and which are\nwaiting for them.\nFour conditions must hold simultaneously for a resource deadlock: mutual exclusion, where a resource is usable by only one process\nat a time; hold and wait, where a process holds resources while requesting more; no preemption, where resources cannot be forcibly\ntaken away; and circular wait, where a cycle of processes each waits for a resource held by the next process in the cycle.\nDeadlock prevention designs the system so at least one of the four conditions cannot hold. For example, a global ordering for"
+        },
+        {
+          "rank": 2,
+          "page": 6,
+          "text": "Deadlock prevention designs the system so at least one of the four conditions cannot hold. For example, a global ordering for\nacquiring locks can prevent circular wait. Prevention may limit resource use or reduce concurrency. Deadlock avoidance instead\nexamines a proposed allocation and grants it only if the resulting state remains safe.\nA safe state is one in which there is some order for all processes to finish, given the resources currently available and the maximum\nremaining demands they may declare. The Banker's algorithm tests for such an order before approving a request. Avoidance needs\ninformation about maximum demands and is distinct from prevention, which removes a necessary deadlock condition in advance.\nOperating Systems - StudySpace Baseline Handout\nPage 6 of 10"
+        },
+        {
+          "rank": 3,
+          "page": 3,
+          "text": "A critical section is code that accesses shared state and therefore must not be executed concurrently by conflicting threads. A correct\ncritical-section solution aims for mutual exclusion, progress when the section is free, and bounded waiting so a thread is not\npostponed forever. A mutex is a lock that a thread acquires before entering and releases after leaving the protected section.\nFor example, two threads that both read a shared counter, add one, and write it back can lose an update if their steps interleave.\nProtecting the read-modify-write sequence with the same mutex makes it appear indivisible to the competing threads. Locking\nunrelated operations unnecessarily can reduce concurrency.\nOperating Systems - StudySpace Baseline Handout\nPage 3 of 10"
+        },
+        {
+          "rank": 4,
+          "page": 3,
+          "text": "3. Threads and Concurrency\nA thread is an execution path within a process. Threads in the same process share its address space and resources, including code,\nglobal data, and open files. Each thread has its own program counter, register set, and stack. Creating or switching between threads\nwithin one process can be less expensive than switching between processes.\nConcurrency means that multiple activities make progress during overlapping periods; on a single processor they may take turns,\nwhile multiple processors can execute them at the same time. A race condition occurs when a result depends on the timing or\ninterleaving of operations that access shared data.\nA critical section is code that accesses shared state and therefore must not be executed concurrently by conflicting threads. A correct"
+        },
+        {
+          "rank": 5,
+          "page": 5,
+          "text": "In the bounded-buffer producer-consumer problem, producers add items to a finite buffer and consumers remove them. A\nsemaphore named empty counts free slots; a semaphore named full counts occupied slots; a mutex protects modifications to the\nbuffer. A producer waits for an empty slot, locks the buffer, inserts an item, unlocks it, and signals full. A consumer performs the\ncomplementary sequence.\nSynchronization must protect the shared data as well as coordinate when work is allowed. Incorrect ordering can leave threads\nwaiting indefinitely or permit buffer underflow and overflow. Tests should include concurrent producers and consumers rather than\nonly single-threaded execution.\nOperating Systems - StudySpace Baseline Handout\nPage 5 of 10"
+        }
+      ],
+      "sources": [
+        {
+          "filename": "sample_notes.pdf",
+          "page": 6
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 3
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 5
+        }
+      ],
+      "answer": "The four conditions that must hold simultaneously for a resource deadlock are:\n\n1. **Mutual exclusion** \u2013 a resource can be used by only one process at a time.  \n2. **Hold and wait** \u2013 a process holds at least one resource while it requests additional resources.  \n3. **No preemption** \u2013 resources cannot be forcibly taken away from a process; they must be released voluntarily.  \n4. **Circular wait** \u2013 there exists a cycle of processes, each waiting for a resource held by the next process in the cycle.  \n\nThese conditions are described in the deadlock section of the notes\u3010sample_notes.pdf, p. 6\u3011.",
+      "judge_model": "openai/gpt-oss-20b",
+      "scores": {
+        "context_precision": 1.0,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_accuracy": 1.0,
+        "reasoning": "The answer lists exactly the four conditions (mutual exclusion, hold and wait, no preemption, circular wait) as stated on page\u202f6 of the source. All required evidence is present, no extra or false claims are made, and the cited source is correct."
+      }
+    },
+    {
+      "id": "F11",
+      "category": "factual",
+      "question": "What is the purpose of a translation lookaside buffer?",
+      "expected_answer": "A TLB is a small, fast cache of recent page-table translations. On a hit, it provides the frame mapping without another page-table memory access.",
+      "expected_pages": [
+        7
+      ],
+      "is_out_of_context": false,
+      "retrieved_chunks": [
+        {
+          "rank": 1,
+          "page": 7,
+          "text": "available without another page-table memory access. On a TLB miss, the processor or OS obtains the mapping from the page table\nand may cache it in the TLB. A TLB miss is not automatically a page fault.\nAddress translation also checks access permissions. A write to a read-only page or an access to an unmapped address can raise a\nprotection exception. Separate address spaces and page permissions help isolate processes while allowing the OS to share selected\nread-only pages.\nOperating Systems - StudySpace Baseline Handout\nPage 7 of 10"
+        },
+        {
+          "rank": 2,
+          "page": 7,
+          "text": "7. Address Translation and Paging\nVirtual memory gives each process an address space that is translated to physical memory. With paging, virtual memory is divided\ninto fixed-size pages and physical memory into same-size frames. A virtual address contains a page number and an offset within\nthat page. The offset is preserved during translation.\nA page table maps virtual page numbers to physical frame numbers and records status and protection information. The\nmemory-management unit uses this mapping to form a physical address. Page tables allow a process's pages to occupy\nnoncontiguous physical frames.\nA translation lookaside buffer (TLB) is a small, fast cache of recent page-table translations. On a TLB hit, the frame mapping is\navailable without another page-table memory access. On a TLB miss, the processor or OS obtains the mapping from the page table"
+        },
+        {
+          "rank": 3,
+          "page": 8,
+          "text": "8. Virtual Memory and Page Replacement\nDemand paging loads a page into physical memory only when a process first tries to use it. If the referenced page is not resident, the\nprocessor raises a page fault. The OS checks whether the reference is valid, locates the page on storage, obtains a free frame or\nchooses a victim page, loads the requested page, updates the mapping, and restarts the instruction.\nA page fault is a control event that requires OS work and storage access; it is more expensive than a TLB miss. If a dirty victim\npage has been modified, it must be written back before its frame can be reused. If no free frame exists, the page-replacement policy\nselects which resident page to evict.\nFIFO replacement evicts the page that has been resident longest. Least recently used (LRU) replacement evicts the page whose most"
+        },
+        {
+          "rank": 4,
+          "page": 10,
+          "text": "The OS can handle device input and output with programmed I/O, interrupts, or direct memory access (DMA). With DMA, a device\ncontroller transfers a block between the device and memory with limited CPU involvement. The controller typically raises an\ninterrupt when the transfer completes, allowing the OS to process completion and wake a waiting process.\nBuffering temporarily holds data while it moves between components with different speeds or transfer sizes. Caching retains a copy\nbecause it may be requested again. Journaling uses an ordered log of file-system updates to recover metadata consistency after a\ncrash. These techniques solve related but distinct I/O and reliability problems.\nOperating Systems - StudySpace Baseline Handout\nPage 10 of 10"
+        },
+        {
+          "rank": 5,
+          "page": 9,
+          "text": "Many file systems group blocks into extents, which describe runs of adjacent blocks and combine compact metadata with efficient\nsequential access. Caches keep recently used file-system data in memory to avoid repeated storage operations. Buffering and\ncaching serve different purposes: buffering accommodates data transfer, while caching retains copies for likely reuse.\nA journaling file system records intended metadata updates in a journal before applying them to the main structures. After a crash,\nthe system can replay or discard incomplete transactions to restore a consistent metadata state. Journaling improves recovery from\ninterruption but does not replace backups or guarantee that every recent user-data write has reached durable storage.\nOperating Systems - StudySpace Baseline Handout\nPage 9 of 10"
+        }
+      ],
+      "sources": [
+        {
+          "filename": "sample_notes.pdf",
+          "page": 7
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 8
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 10
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 9
+        }
+      ],
+      "answer": "A translation lookaside buffer (TLB) is a small, fast cache that holds recent page\u2011table translations. Its purpose is to let the processor obtain the virtual\u2011to\u2011physical frame mapping quickly\u2014on a TLB hit the mapping is available without having to read the page table from memory again\u2014thereby speeding address translation and reducing the number of memory accesses needed for each address lookup\u3010sample_notes.pdf, p.\u202f7\u3011.",
+      "judge_model": "openai/gpt-oss-20b",
+      "scores": {
+        "context_precision": 0.9,
+        "context_recall": 0.9,
+        "faithfulness": 0.9,
+        "answer_accuracy": 0.9,
+        "reasoning": "The answer cites page\u202f7, which contains the exact definition of a TLB and its purpose. All retrieved chunks are relevant, the required page is covered, and the answer accurately reflects the source content without adding unsupported claims."
+      }
+    },
+    {
+      "id": "F12",
+      "category": "factual",
+      "question": "What steps does the OS take after a valid reference causes a page fault?",
+      "expected_answer": "The OS locates the page on storage, obtains a free frame or selects a victim, loads the requested page, updates the mapping, and restarts the faulting instruction.",
+      "expected_pages": [
+        8
+      ],
+      "is_out_of_context": false,
+      "retrieved_chunks": [
+        {
+          "rank": 1,
+          "page": 8,
+          "text": "8. Virtual Memory and Page Replacement\nDemand paging loads a page into physical memory only when a process first tries to use it. If the referenced page is not resident, the\nprocessor raises a page fault. The OS checks whether the reference is valid, locates the page on storage, obtains a free frame or\nchooses a victim page, loads the requested page, updates the mapping, and restarts the instruction.\nA page fault is a control event that requires OS work and storage access; it is more expensive than a TLB miss. If a dirty victim\npage has been modified, it must be written back before its frame can be reused. If no free frame exists, the page-replacement policy\nselects which resident page to evict.\nFIFO replacement evicts the page that has been resident longest. Least recently used (LRU) replacement evicts the page whose most"
+        },
+        {
+          "rank": 2,
+          "page": 7,
+          "text": "available without another page-table memory access. On a TLB miss, the processor or OS obtains the mapping from the page table\nand may cache it in the TLB. A TLB miss is not automatically a page fault.\nAddress translation also checks access permissions. A write to a read-only page or an access to an unmapped address can raise a\nprotection exception. Separate address spaces and page permissions help isolate processes while allowing the OS to share selected\nread-only pages.\nOperating Systems - StudySpace Baseline Handout\nPage 7 of 10"
+        },
+        {
+          "rank": 3,
+          "page": 8,
+          "text": "FIFO replacement evicts the page that has been resident longest. Least recently used (LRU) replacement evicts the page whose most\nrecent reference is farthest in the past, using recent history as a predictor of future use. FIFO can exhibit Belady's anomaly, in which\nadding frames increases the number of page faults for some reference strings.\nThrashing occurs when a process or system spends most of its time servicing page faults instead of executing useful work. It often\nindicates that the active working sets do not fit in available frames. Reducing the degree of multiprogramming or allocating more\nframes to the affected working sets can reduce the pressure.\nOperating Systems - StudySpace Baseline Handout\nPage 8 of 10"
+        },
+        {
+          "rank": 4,
+          "page": 7,
+          "text": "7. Address Translation and Paging\nVirtual memory gives each process an address space that is translated to physical memory. With paging, virtual memory is divided\ninto fixed-size pages and physical memory into same-size frames. A virtual address contains a page number and an offset within\nthat page. The offset is preserved during translation.\nA page table maps virtual page numbers to physical frame numbers and records status and protection information. The\nmemory-management unit uses this mapping to form a physical address. Page tables allow a process's pages to occupy\nnoncontiguous physical frames.\nA translation lookaside buffer (TLB) is a small, fast cache of recent page-table translations. On a TLB hit, the frame mapping is\navailable without another page-table memory access. On a TLB miss, the processor or OS obtains the mapping from the page table"
+        },
+        {
+          "rank": 5,
+          "page": 2,
+          "text": "A context switch occurs when the OS stops one process and arranges for another to run. The kernel saves the outgoing process's\nprogram counter and registers in its PCB, selects a ready process, restores that process's saved state, and returns to it. Switching has\na cost: time spent saving and restoring state is overhead rather than application work.\nIf a running process requests input and must wait, the OS can mark it blocked and select a different ready process. When the device\nsignals completion, the OS can move the waiting process back to the ready state. A blocked process is not the same as a ready\nprocess: the former awaits an event, while the latter is eligible to be scheduled immediately.\nOperating Systems - StudySpace Baseline Handout\nPage 2 of 10"
+        }
+      ],
+      "sources": [
+        {
+          "filename": "sample_notes.pdf",
+          "page": 8
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 7
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 2
+        }
+      ],
+      "answer": "When a process makes a reference to a page that is not currently in physical memory, the processor generates a page\u2011fault exception. After confirming that the reference is legal, the operating system proceeds through the following actions\u202f[ sample_notes.pdf, p.\u202f8 ]:\n\n1. **Validate the reference** \u2013 verify that the address is within the process\u2019s address space and that the requested access (read/write) is permitted.  \n2. **Locate the page on secondary storage** \u2013 determine where the needed page resides on disk (or other backing store).  \n3. **Obtain a free frame** \u2013 if there is an unused physical frame, allocate it; otherwise, invoke the page\u2011replacement policy to **select a victim page** to evict.  \n4. **Handle a dirty victim** \u2013 if the victim page has been modified, write it back to storage before reusing its frame.  \n5. **Load the requested page** \u2013 read the needed page from storage into the chosen frame.  \n6. **Update the page table (and TLB)** \u2013 record the new mapping from virtual page number to physical frame, and refresh any cached translation entries.  \n7. **Restart the faulting instruction** \u2013 resume the process, now with the required page resident in memory.  \n\nThese steps complete the handling of a valid page\u2011fault reference.",
+      "judge_model": "openai/gpt-oss-20b",
+      "scores": {
+        "context_precision": 0.7,
+        "context_recall": 0.9,
+        "faithfulness": 0.9,
+        "answer_accuracy": 0.9,
+        "reasoning": "The answer correctly lists the OS steps after a valid page fault, matching the reference text on page\u202f8. It uses the relevant chunk from page\u202f8 and adds standard details (dirty victim handling, TLB update) that are consistent with the source. Some retrieved chunks from pages\u202f7 and\u202f2 are irrelevant, lowering precision slightly. Recall is high because the required page\u202f8 is fully covered. Faithfulness is high as all claims are supported by the cited page\u202f8. No unsupported claims are made."
+      }
+    },
+    {
+      "id": "M01",
+      "category": "multi_hop",
+      "question": "How can a system call that must wait for input lead the OS to run a different process?",
+      "expected_answer": "A system call traps from user mode into the kernel. If the requested input is not ready, the OS marks the calling process blocked, saves its execution state in its PCB, selects a ready process, restores that process's state, and returns to it. The input completion can later make the original process ready.",
+      "expected_pages": [
+        1,
+        2
+      ],
+      "is_out_of_context": false,
+      "retrieved_chunks": [
+        {
+          "rank": 1,
+          "page": 2,
+          "text": "A context switch occurs when the OS stops one process and arranges for another to run. The kernel saves the outgoing process's\nprogram counter and registers in its PCB, selects a ready process, restores that process's saved state, and returns to it. Switching has\na cost: time spent saving and restoring state is overhead rather than application work.\nIf a running process requests input and must wait, the OS can mark it blocked and select a different ready process. When the device\nsignals completion, the OS can move the waiting process back to the ready state. A blocked process is not the same as a ready\nprocess: the former awaits an event, while the latter is eligible to be scheduled immediately.\nOperating Systems - StudySpace Baseline Handout\nPage 2 of 10"
+        },
+        {
+          "rank": 2,
+          "page": 4,
+          "text": "interrupt returns control to the OS and the process is placed at the end of the ready queue. A very large quantum approaches FCFS\nbehavior; a very small quantum improves response but increases context-switch overhead.\nTurnaround time is the elapsed time from submission to completion. Waiting time is the total time spent in the ready queue.\nResponse time is the time from submission until the process first receives the CPU. These measures are different: a process can\nrespond quickly but still have a long turnaround time if it later waits or performs lengthy work.\nOperating Systems - StudySpace Baseline Handout\nPage 4 of 10"
+        },
+        {
+          "rank": 3,
+          "page": 1,
+          "text": "returns a result to user mode.\nAn interrupt is a signal that makes the processor pause its current instruction stream and transfer control to a handler. Hardware\ndevices use interrupts to report events such as completed input or output. A system call is initiated by a running program; a\nhardware interrupt is asynchronous to that program. Both transfer execution to privileged OS code, but their causes differ.\nThe OS exposes abstractions such as processes, files, and virtual memory so applications need not manage device registers directly.\nResource management must also balance efficiency with isolation: one process should not read another process's protected memory\nor issue arbitrary device commands. The kernel is the trusted component that enforces these rules.\nOperating Systems - StudySpace Baseline Handout\nPage 1 of 10"
+        },
+        {
+          "rank": 4,
+          "page": 2,
+          "text": "2. Processes and Context Switching\nA process is a program in execution together with its current state and allocated resources. The OS represents each process with a\nprocess control block (PCB). A PCB commonly records the process identifier, current state, program counter, CPU registers,\nscheduling information, memory-management data, and open-file information.\nA process moves through states during its lifetime. A new process is being created. A ready process can run but is waiting for a\nCPU. A running process currently owns a processor. A blocked process is waiting for an event, often completion of input or output,\nand cannot make progress on the CPU. A terminated process has finished or has been stopped.\nA context switch occurs when the OS stops one process and arranges for another to run. The kernel saves the outgoing process's"
+        },
+        {
+          "rank": 5,
+          "page": 4,
+          "text": "4. CPU Scheduling\nThe CPU scheduler chooses a process from the ready queue. Scheduling policies trade off throughput, fairness, waiting time, and\nresponsiveness. In first-come, first-served (FCFS), the process that arrived earliest runs first; a long job can make short jobs wait\nbehind it.\nShortest-job-first (SJF) selects the ready job with the smallest expected CPU burst. When burst lengths are known, SJF minimizes\naverage waiting time for a batch of jobs, but long jobs may starve if short jobs keep arriving. Real systems often estimate future\nbursts rather than knowing them exactly.\nRound robin (RR) assigns each ready process a time quantum. If a process does not finish before its quantum expires, a timer\ninterrupt returns control to the OS and the process is placed at the end of the ready queue. A very large quantum approaches FCFS"
+        }
+      ],
+      "sources": [
+        {
+          "filename": "sample_notes.pdf",
+          "page": 2
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 4
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 1
+        }
+      ],
+      "answer": "When a running process executes a system call that requires input (for example, a read from the keyboard or a file), the call cannot complete until the requested data arrives.  \nThe operating system therefore changes the state of that process from **running** to **blocked** because it must wait for an external event\u202f\u2014\u202fthe completion of the input operation\u202f[ sample_notes.pdf, p.\u202f2 ].  \n\nOnce the process is marked blocked, the scheduler looks for another process that is in the **ready** state. It selects a ready process, performs a **context switch** (saving the blocked process\u2019s program counter and registers in its PCB and restoring the chosen process\u2019s saved state), and transfers the CPU to the new process\u202f[ sample_notes.pdf, p.\u202f2 ].  \n\nThus, the system call that must wait for input causes the OS to block the calling process and immediately schedule a different ready process, allowing the CPU to be used for useful work while the input event is pending.",
+      "judge_model": "openai/gpt-oss-20b",
+      "scores": {
+        "context_precision": 1.0,
+        "context_recall": 0.5,
+        "faithfulness": 0.9,
+        "answer_accuracy": 1.0,
+        "reasoning": "The answer correctly explains that a blocking system call causes the OS to mark the process blocked, perform a context switch to a ready process, and resume that process. It cites page\u202f2, which contains the relevant description of blocking and context switching. The answer does not reference page\u202f1, which also contains related material, so recall is only partial. Faithfulness is high because the cited text supports the explanation, though the answer omits the detail that the original process becomes ready again when input arrives. Overall, the answer is accurate and complete for the question."
+      }
+    },
+    {
+      "id": "M02",
+      "category": "multi_hop",
+      "question": "How would you use a mutex and semaphore operations to prevent races while a producer adds to a bounded buffer?",
+      "expected_answer": "The producer waits on the empty-slot semaphore, locks the buffer mutex, inserts the item, unlocks the mutex, and signals the full-slot semaphore. The mutex protects the shared buffer and the semaphores coordinate capacity and availability.",
+      "expected_pages": [
+        3,
+        5
+      ],
+      "is_out_of_context": false,
+      "retrieved_chunks": [
+        {
+          "rank": 1,
+          "page": 5,
+          "text": "In the bounded-buffer producer-consumer problem, producers add items to a finite buffer and consumers remove them. A\nsemaphore named empty counts free slots; a semaphore named full counts occupied slots; a mutex protects modifications to the\nbuffer. A producer waits for an empty slot, locks the buffer, inserts an item, unlocks it, and signals full. A consumer performs the\ncomplementary sequence.\nSynchronization must protect the shared data as well as coordinate when work is allowed. Incorrect ordering can leave threads\nwaiting indefinitely or permit buffer underflow and overflow. Tests should include concurrent producers and consumers rather than\nonly single-threaded execution.\nOperating Systems - StudySpace Baseline Handout\nPage 5 of 10"
+        },
+        {
+          "rank": 2,
+          "page": 5,
+          "text": "5. Synchronization with Semaphores\nA semaphore is a synchronization object with an integer value and atomic operations commonly named wait and signal. A wait\noperation decrements the value when a resource is available; otherwise the calling thread waits. A signal operation increments the\nvalue and may wake a waiting thread. Atomicity prevents two threads from observing an inconsistent update to the semaphore\nitself.\nA counting semaphore can represent several identical available resources. A binary semaphore has values used to represent\navailability or unavailability and can be used to guard a critical section. A mutex is usually preferable for ordinary mutual exclusion\nbecause it records ownership and has clearer lock-and-unlock semantics.\nIn the bounded-buffer producer-consumer problem, producers add items to a finite buffer and consumers remove them. A"
+        },
+        {
+          "rank": 3,
+          "page": 3,
+          "text": "A critical section is code that accesses shared state and therefore must not be executed concurrently by conflicting threads. A correct\ncritical-section solution aims for mutual exclusion, progress when the section is free, and bounded waiting so a thread is not\npostponed forever. A mutex is a lock that a thread acquires before entering and releases after leaving the protected section.\nFor example, two threads that both read a shared counter, add one, and write it back can lose an update if their steps interleave.\nProtecting the read-modify-write sequence with the same mutex makes it appear indivisible to the competing threads. Locking\nunrelated operations unnecessarily can reduce concurrency.\nOperating Systems - StudySpace Baseline Handout\nPage 3 of 10"
+        },
+        {
+          "rank": 4,
+          "page": 6,
+          "text": "6. Deadlocks\nA deadlock is a situation in which a set of processes or threads are permanently blocked, each waiting for a resource or event that\nanother member of the set must provide. A resource-allocation graph can help show which processes hold resources and which are\nwaiting for them.\nFour conditions must hold simultaneously for a resource deadlock: mutual exclusion, where a resource is usable by only one process\nat a time; hold and wait, where a process holds resources while requesting more; no preemption, where resources cannot be forcibly\ntaken away; and circular wait, where a cycle of processes each waits for a resource held by the next process in the cycle.\nDeadlock prevention designs the system so at least one of the four conditions cannot hold. For example, a global ordering for"
+        },
+        {
+          "rank": 5,
+          "page": 3,
+          "text": "3. Threads and Concurrency\nA thread is an execution path within a process. Threads in the same process share its address space and resources, including code,\nglobal data, and open files. Each thread has its own program counter, register set, and stack. Creating or switching between threads\nwithin one process can be less expensive than switching between processes.\nConcurrency means that multiple activities make progress during overlapping periods; on a single processor they may take turns,\nwhile multiple processors can execute them at the same time. A race condition occurs when a result depends on the timing or\ninterleaving of operations that access shared data.\nA critical section is code that accesses shared state and therefore must not be executed concurrently by conflicting threads. A correct"
+        }
+      ],
+      "sources": [
+        {
+          "filename": "sample_notes.pdf",
+          "page": 5
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 3
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 6
+        }
+      ],
+      "answer": "To keep a producer from racing with other producers (or with consumers) when it writes into the shared buffer, the classic solution is to combine a **counting semaphore** that tracks how many free slots with a **mutex** that protects the actual buffer update.\n\nThe producer performs the operations in this order:\n\n1. **wait(empty)** \u2013 decrement the *empty* semaphore.  \n   If no free slots exist, the producer blocks until a consumer signals that a slot has become free.  \n   *(sample_notes.pdf, p.\u202f5)*\n\n2. **lock(mutex)** \u2013 acquire the mutex that guards the buffer\u2019s critical section.  \n   This guarantees exclusive access to the buffer while the item is being inserted, eliminating race conditions on the shared data.  \n   *(sample_notes.pdf, p.\u202f3)*\n\n3. **Insert the item** into the buffer (the critical\u2011section work).\n\n4. **unlock(mutex)** \u2013 release the mutex so other threads can enter the critical section.\n\n5. **signal(full)** \u2013 increment the *full* semaphore to announce that one more occupied slot is now available for consumers.  \n   *(sample_notes.pdf, p.\u202f5)*\n\nThe **empty** semaphore prevents buffer overflow, the **full** semaphore prevents underflow, and the **mutex** provides mutual exclusion for the actual buffer modification, thereby preventing races while a producer adds to the bounded buffer.",
+      "judge_model": "openai/gpt-oss-20b",
+      "scores": {
+        "context_precision": 1.0,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_accuracy": 1.0,
+        "reasoning": "All retrieved chunks (pages\u202f5 and\u202f3) contain the exact steps described in the reference answer: wait on empty, lock mutex, insert, unlock, signal full. The answer cites these pages and matches the content verbatim, so precision, recall, faithfulness, and accuracy are all perfect."
+      }
+    },
+    {
+      "id": "M03",
+      "category": "multi_hop",
+      "question": "A producer and consumer each wait for resources while holding locks. Which synchronization and deadlock concepts from the notes help explain the risk?",
+      "expected_answer": "Semaphore or mutex ordering coordinates access to the shared buffer, but holding resources while waiting can satisfy hold and wait. If locks form a cycle, circular wait can also hold; both are among the four necessary deadlock conditions. A consistent global lock order can prevent circular wait.",
+      "expected_pages": [
+        5,
+        6
+      ],
+      "is_out_of_context": false,
+      "retrieved_chunks": [
+        {
+          "rank": 1,
+          "page": 6,
+          "text": "6. Deadlocks\nA deadlock is a situation in which a set of processes or threads are permanently blocked, each waiting for a resource or event that\nanother member of the set must provide. A resource-allocation graph can help show which processes hold resources and which are\nwaiting for them.\nFour conditions must hold simultaneously for a resource deadlock: mutual exclusion, where a resource is usable by only one process\nat a time; hold and wait, where a process holds resources while requesting more; no preemption, where resources cannot be forcibly\ntaken away; and circular wait, where a cycle of processes each waits for a resource held by the next process in the cycle.\nDeadlock prevention designs the system so at least one of the four conditions cannot hold. For example, a global ordering for"
+        },
+        {
+          "rank": 2,
+          "page": 5,
+          "text": "In the bounded-buffer producer-consumer problem, producers add items to a finite buffer and consumers remove them. A\nsemaphore named empty counts free slots; a semaphore named full counts occupied slots; a mutex protects modifications to the\nbuffer. A producer waits for an empty slot, locks the buffer, inserts an item, unlocks it, and signals full. A consumer performs the\ncomplementary sequence.\nSynchronization must protect the shared data as well as coordinate when work is allowed. Incorrect ordering can leave threads\nwaiting indefinitely or permit buffer underflow and overflow. Tests should include concurrent producers and consumers rather than\nonly single-threaded execution.\nOperating Systems - StudySpace Baseline Handout\nPage 5 of 10"
+        },
+        {
+          "rank": 3,
+          "page": 5,
+          "text": "5. Synchronization with Semaphores\nA semaphore is a synchronization object with an integer value and atomic operations commonly named wait and signal. A wait\noperation decrements the value when a resource is available; otherwise the calling thread waits. A signal operation increments the\nvalue and may wake a waiting thread. Atomicity prevents two threads from observing an inconsistent update to the semaphore\nitself.\nA counting semaphore can represent several identical available resources. A binary semaphore has values used to represent\navailability or unavailability and can be used to guard a critical section. A mutex is usually preferable for ordinary mutual exclusion\nbecause it records ownership and has clearer lock-and-unlock semantics.\nIn the bounded-buffer producer-consumer problem, producers add items to a finite buffer and consumers remove them. A"
+        },
+        {
+          "rank": 4,
+          "page": 6,
+          "text": "Deadlock prevention designs the system so at least one of the four conditions cannot hold. For example, a global ordering for\nacquiring locks can prevent circular wait. Prevention may limit resource use or reduce concurrency. Deadlock avoidance instead\nexamines a proposed allocation and grants it only if the resulting state remains safe.\nA safe state is one in which there is some order for all processes to finish, given the resources currently available and the maximum\nremaining demands they may declare. The Banker's algorithm tests for such an order before approving a request. Avoidance needs\ninformation about maximum demands and is distinct from prevention, which removes a necessary deadlock condition in advance.\nOperating Systems - StudySpace Baseline Handout\nPage 6 of 10"
+        },
+        {
+          "rank": 5,
+          "page": 3,
+          "text": "A critical section is code that accesses shared state and therefore must not be executed concurrently by conflicting threads. A correct\ncritical-section solution aims for mutual exclusion, progress when the section is free, and bounded waiting so a thread is not\npostponed forever. A mutex is a lock that a thread acquires before entering and releases after leaving the protected section.\nFor example, two threads that both read a shared counter, add one, and write it back can lose an update if their steps interleave.\nProtecting the read-modify-write sequence with the same mutex makes it appear indivisible to the competing threads. Locking\nunrelated operations unnecessarily can reduce concurrency.\nOperating Systems - StudySpace Baseline Handout\nPage 3 of 10"
+        }
+      ],
+      "sources": [
+        {
+          "filename": "sample_notes.pdf",
+          "page": 6
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 5
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 3
+        }
+      ],
+      "answer": "The situation described is a classic illustration of two classic OS concepts working together:\n\n* **Synchronization with semaphores and mutexes** \u2013 In the bounded\u2011buffer producer\u2011consumer solution the producer **waits** on the *empty* semaphore, then **locks** the buffer with a mutex, inserts an item, unlocks, and signals *full*; the consumer does the opposite.  If each thread holds its mutex while it is blocked on a semaphore, the two threads can end up waiting for each other\u2019s resources\u202f[ sample_notes.pdf, p.\u202f5 ].  This shows how the *wait* (decrement) operation on a semaphore and the use of a **mutex** to protect the critical section interact\u202f[ sample_notes.pdf, p.\u202f5\u20113 ].\n\n* **Deadlock\u2011causing conditions** \u2013 The pattern \u201chold and wait\u201d (a thread holds a lock while waiting for another resource) together with **mutual exclusion** (the lock can be owned by only one thread) and **circular wait** (the producer waits for a semaphore that the consumer will release only after it obtains the producer\u2019s lock, and vice\u2011versa) satisfies three of the four necessary conditions for a deadlock\u202f[ sample_notes.pdf, p.\u202f6 ].  Because there is no preemption, the resources cannot be taken away forcibly, so the deadlock can become permanent.\n\n* **Prevention/avoidance ideas** \u2013 The notes point out that a global ordering for acquiring locks can break the circular\u2011wait condition, which is a common way to prevent this kind of deadlock\u202f[ sample_notes.pdf, p.\u202f6 ].  Alternatively, deadlock avoidance (e.g., checking safety before granting a lock) could be used, but the immediate risk is explained by the hold\u2011and\u2011wait and circular\u2011wait conditions.\n\nThus, the risk is explained by the interaction of **semaphore\u2011based synchronization (wait/signal) with mutex protection** and the **deadlock conditions of mutual exclusion, hold\u2011and\u2011wait, and circular wait**.\u202f[ sample_notes.pdf, p.\u202f5\u20116 ].",
+      "judge_model": "openai/gpt-oss-20b",
+      "scores": {
+        "context_precision": 0.95,
+        "context_recall": 0.95,
+        "faithfulness": 0.95,
+        "answer_accuracy": 0.95,
+        "reasoning": "The answer cites pages 5 and 6, which contain the relevant discussion of semaphore/mutex coordination and the four deadlock conditions. It correctly identifies hold\u2011and\u2011wait, mutual exclusion, circular wait, and the prevention idea of global lock ordering. All key concepts from the expected pages are covered, and the answer does not introduce unsupported claims. Thus high scores across all metrics."
+      }
+    },
+    {
+      "id": "M04",
+      "category": "multi_hop",
+      "question": "Explain why a TLB miss and a page fault are not the same event, and describe what happens if the requested page is absent.",
+      "expected_answer": "A TLB miss means the fast translation cache lacks a mapping, so the page table can be consulted; the page may still be resident. A page fault means the referenced page is not resident or the access is invalid. For a valid absent page, the OS loads it into a frame, updates the mapping, and restarts the instruction.",
+      "expected_pages": [
+        7,
+        8
+      ],
+      "is_out_of_context": false,
+      "retrieved_chunks": [
+        {
+          "rank": 1,
+          "page": 7,
+          "text": "available without another page-table memory access. On a TLB miss, the processor or OS obtains the mapping from the page table\nand may cache it in the TLB. A TLB miss is not automatically a page fault.\nAddress translation also checks access permissions. A write to a read-only page or an access to an unmapped address can raise a\nprotection exception. Separate address spaces and page permissions help isolate processes while allowing the OS to share selected\nread-only pages.\nOperating Systems - StudySpace Baseline Handout\nPage 7 of 10"
+        },
+        {
+          "rank": 2,
+          "page": 8,
+          "text": "8. Virtual Memory and Page Replacement\nDemand paging loads a page into physical memory only when a process first tries to use it. If the referenced page is not resident, the\nprocessor raises a page fault. The OS checks whether the reference is valid, locates the page on storage, obtains a free frame or\nchooses a victim page, loads the requested page, updates the mapping, and restarts the instruction.\nA page fault is a control event that requires OS work and storage access; it is more expensive than a TLB miss. If a dirty victim\npage has been modified, it must be written back before its frame can be reused. If no free frame exists, the page-replacement policy\nselects which resident page to evict.\nFIFO replacement evicts the page that has been resident longest. Least recently used (LRU) replacement evicts the page whose most"
+        },
+        {
+          "rank": 3,
+          "page": 7,
+          "text": "7. Address Translation and Paging\nVirtual memory gives each process an address space that is translated to physical memory. With paging, virtual memory is divided\ninto fixed-size pages and physical memory into same-size frames. A virtual address contains a page number and an offset within\nthat page. The offset is preserved during translation.\nA page table maps virtual page numbers to physical frame numbers and records status and protection information. The\nmemory-management unit uses this mapping to form a physical address. Page tables allow a process's pages to occupy\nnoncontiguous physical frames.\nA translation lookaside buffer (TLB) is a small, fast cache of recent page-table translations. On a TLB hit, the frame mapping is\navailable without another page-table memory access. On a TLB miss, the processor or OS obtains the mapping from the page table"
+        },
+        {
+          "rank": 4,
+          "page": 8,
+          "text": "FIFO replacement evicts the page that has been resident longest. Least recently used (LRU) replacement evicts the page whose most\nrecent reference is farthest in the past, using recent history as a predictor of future use. FIFO can exhibit Belady's anomaly, in which\nadding frames increases the number of page faults for some reference strings.\nThrashing occurs when a process or system spends most of its time servicing page faults instead of executing useful work. It often\nindicates that the active working sets do not fit in available frames. Reducing the degree of multiprogramming or allocating more\nframes to the affected working sets can reduce the pressure.\nOperating Systems - StudySpace Baseline Handout\nPage 8 of 10"
+        },
+        {
+          "rank": 5,
+          "page": 1,
+          "text": "returns a result to user mode.\nAn interrupt is a signal that makes the processor pause its current instruction stream and transfer control to a handler. Hardware\ndevices use interrupts to report events such as completed input or output. A system call is initiated by a running program; a\nhardware interrupt is asynchronous to that program. Both transfer execution to privileged OS code, but their causes differ.\nThe OS exposes abstractions such as processes, files, and virtual memory so applications need not manage device registers directly.\nResource management must also balance efficiency with isolation: one process should not read another process's protected memory\nor issue arbitrary device commands. The kernel is the trusted component that enforces these rules.\nOperating Systems - StudySpace Baseline Handout\nPage 1 of 10"
+        }
+      ],
+      "sources": [
+        {
+          "filename": "sample_notes.pdf",
+          "page": 7
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 8
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 1
+        }
+      ],
+      "answer": "A **TLB miss** and a **page fault** are two different kinds of events in the virtual\u2011memory translation path.\n\n* **TLB miss** \u2013 The translation look\u2011aside buffer (TLB) is a small cache that holds the most\u2011recent virtual\u2011page\u2011to\u2011physical\u2011frame mappings. When the processor looks up a virtual address and the entry is not in the TLB, the hardware (or the OS) must read the appropriate entry from the page table and then insert it into the TLB. This extra memory reference is costly, but it does **not** mean that the page itself is missing from physical memory; the page may already be resident, and the OS simply supplies the mapping\u202f[ sample_notes.pdf, p.\u202f7 ].\n\n* **Page fault** \u2013 A page fault occurs only when the referenced page is **not resident** in physical memory. The processor raises a fault, and the operating system must intervene: it checks whether the reference is valid, finds the page on secondary storage, obtains a free frame (or selects a victim page to evict), loads the page into that frame, updates the page\u2011table entry, and then restarts the faulting instruction\u202f[ sample_notes.pdf, p.\u202f8 ].\n\n### What happens when the requested page is absent?\n\n1. **Fault generation** \u2013 The CPU detects that the page is not present and generates a page\u2011fault exception.  \n2. **Validity check** \u2013 The OS verifies that the access is legal (e.g., correct permissions, address within the process\u2019s space).  \n3. **Locate the page** \u2013 The OS finds the page\u2019s location on secondary storage (disk).  \n4. **Free a frame** \u2013 If no free physical frame exists, the page\u2011replacement policy (e.g., FIFO, LRU) selects a victim page; if the victim is dirty, it is written back to storage.  \n5. **Load the page** \u2013 The requested page is read from storage into the chosen frame.  \n6. **Update structures** \u2013 The page\u2011table entry is updated to mark the page present and to record the new frame number; the mapping may also be cached in the TLB.  \n7. **Resume execution** \u2013 The faulting instruction is restarted, now using the newly\u2011loaded page.\n\nThus, a TLB miss merely requires a page\u2011table lookup, whereas a page fault triggers full OS handling to bring a missing page into memory\u202f[ sample_notes.pdf, p.\u202f7\u20118 ].",
+      "judge_model": "openai/gpt-oss-20b",
+      "scores": {
+        "context_precision": 0.95,
+        "context_recall": 0.95,
+        "faithfulness": 0.95,
+        "answer_accuracy": 0.95,
+        "reasoning": "The answer correctly distinguishes a TLB miss (missing mapping, page may be resident) from a page fault (page not resident or invalid). It describes the OS steps when the page is absent, matching the content from pages 7 and 8. All cited chunks are relevant and cover the required evidence, so precision, recall, and faithfulness are high."
+      }
+    },
+    {
+      "id": "M05",
+      "category": "multi_hop",
+      "question": "In round-robin scheduling, what state transition occurs at quantum expiry, and how does that differ from waiting for I/O?",
+      "expected_answer": "At quantum expiry the running process is preempted and placed back in the ready queue, where it remains eligible for CPU time. A process waiting for I/O is blocked until the event completes, after which it becomes ready.",
+      "expected_pages": [
+        2,
+        4
+      ],
+      "is_out_of_context": false,
+      "retrieved_chunks": [
+        {
+          "rank": 1,
+          "page": 4,
+          "text": "interrupt returns control to the OS and the process is placed at the end of the ready queue. A very large quantum approaches FCFS\nbehavior; a very small quantum improves response but increases context-switch overhead.\nTurnaround time is the elapsed time from submission to completion. Waiting time is the total time spent in the ready queue.\nResponse time is the time from submission until the process first receives the CPU. These measures are different: a process can\nrespond quickly but still have a long turnaround time if it later waits or performs lengthy work.\nOperating Systems - StudySpace Baseline Handout\nPage 4 of 10"
+        },
+        {
+          "rank": 2,
+          "page": 2,
+          "text": "A context switch occurs when the OS stops one process and arranges for another to run. The kernel saves the outgoing process's\nprogram counter and registers in its PCB, selects a ready process, restores that process's saved state, and returns to it. Switching has\na cost: time spent saving and restoring state is overhead rather than application work.\nIf a running process requests input and must wait, the OS can mark it blocked and select a different ready process. When the device\nsignals completion, the OS can move the waiting process back to the ready state. A blocked process is not the same as a ready\nprocess: the former awaits an event, while the latter is eligible to be scheduled immediately.\nOperating Systems - StudySpace Baseline Handout\nPage 2 of 10"
+        },
+        {
+          "rank": 3,
+          "page": 4,
+          "text": "4. CPU Scheduling\nThe CPU scheduler chooses a process from the ready queue. Scheduling policies trade off throughput, fairness, waiting time, and\nresponsiveness. In first-come, first-served (FCFS), the process that arrived earliest runs first; a long job can make short jobs wait\nbehind it.\nShortest-job-first (SJF) selects the ready job with the smallest expected CPU burst. When burst lengths are known, SJF minimizes\naverage waiting time for a batch of jobs, but long jobs may starve if short jobs keep arriving. Real systems often estimate future\nbursts rather than knowing them exactly.\nRound robin (RR) assigns each ready process a time quantum. If a process does not finish before its quantum expires, a timer\ninterrupt returns control to the OS and the process is placed at the end of the ready queue. A very large quantum approaches FCFS"
+        },
+        {
+          "rank": 4,
+          "page": 2,
+          "text": "2. Processes and Context Switching\nA process is a program in execution together with its current state and allocated resources. The OS represents each process with a\nprocess control block (PCB). A PCB commonly records the process identifier, current state, program counter, CPU registers,\nscheduling information, memory-management data, and open-file information.\nA process moves through states during its lifetime. A new process is being created. A ready process can run but is waiting for a\nCPU. A running process currently owns a processor. A blocked process is waiting for an event, often completion of input or output,\nand cannot make progress on the CPU. A terminated process has finished or has been stopped.\nA context switch occurs when the OS stops one process and arranges for another to run. The kernel saves the outgoing process's"
+        },
+        {
+          "rank": 5,
+          "page": 10,
+          "text": "10. Storage and Input/Output\nHard disk drives (HDDs) use rotating magnetic media and mechanical heads. Solid-state drives (SSDs) use flash memory and have\nno moving parts. Their performance characteristics differ: HDD access includes seek and rotational delay, while SSD access avoids\nthose mechanical delays but still has controller and flash-management costs.\nFor a disk with moving heads, FCFS services requests in arrival order. Shortest-seek-time first (SSTF) chooses the request nearest\nthe current head position and can delay distant requests. SCAN moves the head in one direction servicing requests, then reverses\ndirection, like an elevator. These policies trade average movement against fairness.\nThe OS can handle device input and output with programmed I/O, interrupts, or direct memory access (DMA). With DMA, a device"
+        }
+      ],
+      "sources": [
+        {
+          "filename": "sample_notes.pdf",
+          "page": 4
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 2
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 10
+        }
+      ],
+      "answer": "In a round\u2011robin scheduler, when a process\u2019s time quantum expires a timer interrupt returns control to the operating system and the process is **moved from the\u202fRunning state back to the\u202fReady state**, being placed at the end of the ready queue\u202f[ sample_notes.pdf, p.\u202f4 ].\n\nWhen a process instead issues an I/O request and must wait for the device, the OS changes its state to **Blocked (or Waiting)** because it is awaiting an external event and cannot run until the I/O completes\u202f[ sample_notes.pdf, p.\u202f2 ].  \n\nThus, quantum expiry causes a Running\u202f\u2192\u202fReady transition (the process remains eligible to be scheduled immediately), whereas waiting for I/O causes a Running\u202f\u2192\u202fBlocked transition (the process is ineligible to run until the I/O finishes).",
+      "judge_model": "openai/gpt-oss-20b",
+      "scores": {
+        "context_precision": 0.9,
+        "context_recall": 1.0,
+        "faithfulness": 0.95,
+        "answer_accuracy": 0.95,
+        "reasoning": "The retrieved chunks from pages 4 and 2 directly support the state transitions described. Both pages are relevant and cover the expected content, giving high precision and full recall. The answer cites these pages correctly and aligns with the reference, yielding high faithfulness and accuracy."
+      }
+    },
+    {
+      "id": "M06",
+      "category": "multi_hop",
+      "question": "How do a file-system journal and storage buffering contribute differently to reliable I/O after a crash?",
+      "expected_answer": "Buffering temporarily holds data during transfers between components with different speeds or sizes. A journal records intended file-system metadata updates so incomplete transactions can be replayed or discarded after a crash, restoring metadata consistency. Buffering itself does not provide journal-based recovery.",
+      "expected_pages": [
+        9,
+        10
+      ],
+      "is_out_of_context": false,
+      "retrieved_chunks": [
+        {
+          "rank": 1,
+          "page": 9,
+          "text": "Many file systems group blocks into extents, which describe runs of adjacent blocks and combine compact metadata with efficient\nsequential access. Caches keep recently used file-system data in memory to avoid repeated storage operations. Buffering and\ncaching serve different purposes: buffering accommodates data transfer, while caching retains copies for likely reuse.\nA journaling file system records intended metadata updates in a journal before applying them to the main structures. After a crash,\nthe system can replay or discard incomplete transactions to restore a consistent metadata state. Journaling improves recovery from\ninterruption but does not replace backups or guarantee that every recent user-data write has reached durable storage.\nOperating Systems - StudySpace Baseline Handout\nPage 9 of 10"
+        },
+        {
+          "rank": 2,
+          "page": 10,
+          "text": "The OS can handle device input and output with programmed I/O, interrupts, or direct memory access (DMA). With DMA, a device\ncontroller transfers a block between the device and memory with limited CPU involvement. The controller typically raises an\ninterrupt when the transfer completes, allowing the OS to process completion and wake a waiting process.\nBuffering temporarily holds data while it moves between components with different speeds or transfer sizes. Caching retains a copy\nbecause it may be requested again. Journaling uses an ordered log of file-system updates to recover metadata consistency after a\ncrash. These techniques solve related but distinct I/O and reliability problems.\nOperating Systems - StudySpace Baseline Handout\nPage 10 of 10"
+        },
+        {
+          "rank": 3,
+          "page": 10,
+          "text": "10. Storage and Input/Output\nHard disk drives (HDDs) use rotating magnetic media and mechanical heads. Solid-state drives (SSDs) use flash memory and have\nno moving parts. Their performance characteristics differ: HDD access includes seek and rotational delay, while SSD access avoids\nthose mechanical delays but still has controller and flash-management costs.\nFor a disk with moving heads, FCFS services requests in arrival order. Shortest-seek-time first (SSTF) chooses the request nearest\nthe current head position and can delay distant requests. SCAN moves the head in one direction servicing requests, then reverses\ndirection, like an elevator. These policies trade average movement against fairness.\nThe OS can handle device input and output with programmed I/O, interrupts, or direct memory access (DMA). With DMA, a device"
+        },
+        {
+          "rank": 4,
+          "page": 9,
+          "text": "9. Files and File-System Organization\nA file system provides persistent named objects and operations such as create, read, write, and delete. Directories map\nhuman-readable names to file-system records. An inode stores metadata such as file type, owner, permissions, size, timestamps, and\nreferences to the file's data blocks; in a Unix-style design, the filename is stored in a directory entry rather than in the inode.\nContiguous allocation stores a file in adjacent blocks and supports efficient sequential access, but growing a file can be difficult.\nLinked allocation connects blocks with pointers and permits growth, but random access is slow. Indexed allocation uses an index of\nblock addresses so a file's blocks need not be adjacent.\nMany file systems group blocks into extents, which describe runs of adjacent blocks and combine compact metadata with efficient"
+        },
+        {
+          "rank": 5,
+          "page": 8,
+          "text": "8. Virtual Memory and Page Replacement\nDemand paging loads a page into physical memory only when a process first tries to use it. If the referenced page is not resident, the\nprocessor raises a page fault. The OS checks whether the reference is valid, locates the page on storage, obtains a free frame or\nchooses a victim page, loads the requested page, updates the mapping, and restarts the instruction.\nA page fault is a control event that requires OS work and storage access; it is more expensive than a TLB miss. If a dirty victim\npage has been modified, it must be written back before its frame can be reused. If no free frame exists, the page-replacement policy\nselects which resident page to evict.\nFIFO replacement evicts the page that has been resident longest. Least recently used (LRU) replacement evicts the page whose most"
+        }
+      ],
+      "sources": [
+        {
+          "filename": "sample_notes.pdf",
+          "page": 9
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 10
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 8
+        }
+      ],
+      "answer": "A file\u2011system journal and storage buffering address reliability in opposite ways.\n\n* **Journal** \u2013 The journal logs the *intended* metadata changes before they are written to the main file\u2011system structures. If the system crashes, the OS can replay the journal (or discard incomplete entries) to bring the metadata back to a consistent state. The journal therefore provides **post\u2011crash recovery of the file\u2011system\u2019s structural information**, but it does not guarantee that the most recent user\u2011data blocks have actually reached durable storage\u3010sample_notes.pdf, p.\u202f9\u3011.\n\n* **Buffering** \u2013 Buffering is a temporary holding area for data while it is being transferred between components that operate at different speeds (e.g., between a device and memory). Its purpose is to smooth the data flow, not to preserve data across failures. Data that remains only in a buffer when a crash occurs can be lost because it has not yet been written to the underlying storage medium\u3010sample_notes.pdf, p.\u202f9\u3011.\n\nThus, the journal aids **recovery of metadata consistency after a crash**, whereas buffering mainly improves transfer efficiency and **does not by itself ensure that buffered data survives a crash**.",
+      "judge_model": "openai/gpt-oss-20b",
+      "scores": {
+        "context_precision": 0.9,
+        "context_recall": 0.9,
+        "faithfulness": 0.95,
+        "answer_accuracy": 0.95,
+        "reasoning": "The answer correctly explains the distinct roles of journaling and buffering, matching the reference. It cites page\u202f9 (and implicitly page\u202f10) where the concepts are described. The retrieved chunks contain the relevant excerpts, so precision and recall are high. Faithfulness is strong because the answer is directly supported by the cited text. No unsupported claims are made."
+      }
+    },
+    {
+      "id": "M07",
+      "category": "multi_hop",
+      "question": "How can the OS learn that a DMA device transfer has finished, and what is the relationship between that event and an interrupt?",
+      "expected_answer": "With DMA, a device controller transfers a block between the device and memory with limited CPU involvement. The controller typically raises a hardware interrupt on completion; the OS handles it and can wake a process waiting for the I/O. Interrupts are asynchronous device events handled by privileged OS code.",
+      "expected_pages": [
+        1,
+        10
+      ],
+      "is_out_of_context": false,
+      "retrieved_chunks": [
+        {
+          "rank": 1,
+          "page": 10,
+          "text": "The OS can handle device input and output with programmed I/O, interrupts, or direct memory access (DMA). With DMA, a device\ncontroller transfers a block between the device and memory with limited CPU involvement. The controller typically raises an\ninterrupt when the transfer completes, allowing the OS to process completion and wake a waiting process.\nBuffering temporarily holds data while it moves between components with different speeds or transfer sizes. Caching retains a copy\nbecause it may be requested again. Journaling uses an ordered log of file-system updates to recover metadata consistency after a\ncrash. These techniques solve related but distinct I/O and reliability problems.\nOperating Systems - StudySpace Baseline Handout\nPage 10 of 10"
+        },
+        {
+          "rank": 2,
+          "page": 1,
+          "text": "returns a result to user mode.\nAn interrupt is a signal that makes the processor pause its current instruction stream and transfer control to a handler. Hardware\ndevices use interrupts to report events such as completed input or output. A system call is initiated by a running program; a\nhardware interrupt is asynchronous to that program. Both transfer execution to privileged OS code, but their causes differ.\nThe OS exposes abstractions such as processes, files, and virtual memory so applications need not manage device registers directly.\nResource management must also balance efficiency with isolation: one process should not read another process's protected memory\nor issue arbitrary device commands. The kernel is the trusted component that enforces these rules.\nOperating Systems - StudySpace Baseline Handout\nPage 1 of 10"
+        },
+        {
+          "rank": 3,
+          "page": 10,
+          "text": "10. Storage and Input/Output\nHard disk drives (HDDs) use rotating magnetic media and mechanical heads. Solid-state drives (SSDs) use flash memory and have\nno moving parts. Their performance characteristics differ: HDD access includes seek and rotational delay, while SSD access avoids\nthose mechanical delays but still has controller and flash-management costs.\nFor a disk with moving heads, FCFS services requests in arrival order. Shortest-seek-time first (SSTF) chooses the request nearest\nthe current head position and can delay distant requests. SCAN moves the head in one direction servicing requests, then reverses\ndirection, like an elevator. These policies trade average movement against fairness.\nThe OS can handle device input and output with programmed I/O, interrupts, or direct memory access (DMA). With DMA, a device"
+        },
+        {
+          "rank": 4,
+          "page": 4,
+          "text": "interrupt returns control to the OS and the process is placed at the end of the ready queue. A very large quantum approaches FCFS\nbehavior; a very small quantum improves response but increases context-switch overhead.\nTurnaround time is the elapsed time from submission to completion. Waiting time is the total time spent in the ready queue.\nResponse time is the time from submission until the process first receives the CPU. These measures are different: a process can\nrespond quickly but still have a long turnaround time if it later waits or performs lengthy work.\nOperating Systems - StudySpace Baseline Handout\nPage 4 of 10"
+        },
+        {
+          "rank": 5,
+          "page": 2,
+          "text": "A context switch occurs when the OS stops one process and arranges for another to run. The kernel saves the outgoing process's\nprogram counter and registers in its PCB, selects a ready process, restores that process's saved state, and returns to it. Switching has\na cost: time spent saving and restoring state is overhead rather than application work.\nIf a running process requests input and must wait, the OS can mark it blocked and select a different ready process. When the device\nsignals completion, the OS can move the waiting process back to the ready state. A blocked process is not the same as a ready\nprocess: the former awaits an event, while the latter is eligible to be scheduled immediately.\nOperating Systems - StudySpace Baseline Handout\nPage 2 of 10"
+        }
+      ],
+      "sources": [
+        {
+          "filename": "sample_notes.pdf",
+          "page": 10
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 1
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 4
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 2
+        }
+      ],
+      "answer": "The OS discovers that a DMA transfer is done when the DMA controller generates an **interrupt** at the end of the transfer.  \nThe controller finishes moving the block of data with little CPU help, then **raises an interrupt** to notify the processor that the operation has completed. The interrupt causes the CPU to pause its current work, jump to the OS\u2019s interrupt\u2011handler routine, and the handler can then record the completion, update any I/O status structures, and wake any process that was blocked waiting for that I/O\u202f[ sample_notes.pdf, p.\u202f10 ].  \n\nThus, the \u201cevent\u201d of the DMA transfer finishing is communicated to the OS **via an interrupt**; the interrupt is the mechanism that delivers the completion signal to the kernel so it can take the appropriate post\u2011transfer actions. (An interrupt is defined as a signal that makes the processor pause its current instruction stream and transfer control to a handler)\u202f[ sample_notes.pdf, p.\u202f1 ].",
+      "judge_model": "openai/gpt-oss-20b",
+      "scores": {
+        "context_precision": 0.9,
+        "context_recall": 1.0,
+        "faithfulness": 0.95,
+        "answer_accuracy": 0.95,
+        "reasoning": "The retrieved chunks from pages 10 and 1 directly support the answer\u2019s claims about DMA completion via interrupt and the interrupt\u2019s role. All required evidence is present, no irrelevant or false information is introduced, and the answer matches the reference content."
+      }
+    },
+    {
+      "id": "M08",
+      "category": "multi_hop",
+      "question": "Why can preemptive round-robin scheduling make protecting shared data between threads important?",
+      "expected_answer": "Round robin can interrupt a running process at quantum expiry and let another ready process run. Concurrent threads can interleave shared-data operations, creating race conditions. Protecting a critical section with a mutex provides mutual exclusion during conflicting updates.",
+      "expected_pages": [
+        3,
+        4
+      ],
+      "is_out_of_context": false,
+      "retrieved_chunks": [
+        {
+          "rank": 1,
+          "page": 3,
+          "text": "3. Threads and Concurrency\nA thread is an execution path within a process. Threads in the same process share its address space and resources, including code,\nglobal data, and open files. Each thread has its own program counter, register set, and stack. Creating or switching between threads\nwithin one process can be less expensive than switching between processes.\nConcurrency means that multiple activities make progress during overlapping periods; on a single processor they may take turns,\nwhile multiple processors can execute them at the same time. A race condition occurs when a result depends on the timing or\ninterleaving of operations that access shared data.\nA critical section is code that accesses shared state and therefore must not be executed concurrently by conflicting threads. A correct"
+        },
+        {
+          "rank": 2,
+          "page": 3,
+          "text": "A critical section is code that accesses shared state and therefore must not be executed concurrently by conflicting threads. A correct\ncritical-section solution aims for mutual exclusion, progress when the section is free, and bounded waiting so a thread is not\npostponed forever. A mutex is a lock that a thread acquires before entering and releases after leaving the protected section.\nFor example, two threads that both read a shared counter, add one, and write it back can lose an update if their steps interleave.\nProtecting the read-modify-write sequence with the same mutex makes it appear indivisible to the competing threads. Locking\nunrelated operations unnecessarily can reduce concurrency.\nOperating Systems - StudySpace Baseline Handout\nPage 3 of 10"
+        },
+        {
+          "rank": 3,
+          "page": 4,
+          "text": "4. CPU Scheduling\nThe CPU scheduler chooses a process from the ready queue. Scheduling policies trade off throughput, fairness, waiting time, and\nresponsiveness. In first-come, first-served (FCFS), the process that arrived earliest runs first; a long job can make short jobs wait\nbehind it.\nShortest-job-first (SJF) selects the ready job with the smallest expected CPU burst. When burst lengths are known, SJF minimizes\naverage waiting time for a batch of jobs, but long jobs may starve if short jobs keep arriving. Real systems often estimate future\nbursts rather than knowing them exactly.\nRound robin (RR) assigns each ready process a time quantum. If a process does not finish before its quantum expires, a timer\ninterrupt returns control to the OS and the process is placed at the end of the ready queue. A very large quantum approaches FCFS"
+        },
+        {
+          "rank": 4,
+          "page": 4,
+          "text": "interrupt returns control to the OS and the process is placed at the end of the ready queue. A very large quantum approaches FCFS\nbehavior; a very small quantum improves response but increases context-switch overhead.\nTurnaround time is the elapsed time from submission to completion. Waiting time is the total time spent in the ready queue.\nResponse time is the time from submission until the process first receives the CPU. These measures are different: a process can\nrespond quickly but still have a long turnaround time if it later waits or performs lengthy work.\nOperating Systems - StudySpace Baseline Handout\nPage 4 of 10"
+        },
+        {
+          "rank": 5,
+          "page": 6,
+          "text": "6. Deadlocks\nA deadlock is a situation in which a set of processes or threads are permanently blocked, each waiting for a resource or event that\nanother member of the set must provide. A resource-allocation graph can help show which processes hold resources and which are\nwaiting for them.\nFour conditions must hold simultaneously for a resource deadlock: mutual exclusion, where a resource is usable by only one process\nat a time; hold and wait, where a process holds resources while requesting more; no preemption, where resources cannot be forcibly\ntaken away; and circular wait, where a cycle of processes each waits for a resource held by the next process in the cycle.\nDeadlock prevention designs the system so at least one of the four conditions cannot hold. For example, a global ordering for"
+        }
+      ],
+      "sources": [
+        {
+          "filename": "sample_notes.pdf",
+          "page": 3
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 4
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 6
+        }
+      ],
+      "answer": "Pre\u2011emptive round\u2011robin scheduling repeatedly interrupts a thread after its time quantum expires and gives the CPU to another thread (the timer interrupt \u201creturns control to the OS\u201d and the pre\u2011empted thread is placed back in the ready queue)\u3010sample_notes.pdf, p.\u202f4\u3011.  \nBecause a thread can be stopped at any point in its execution, the operations of two threads that access the same variable may be interleaved in many different ways. When such interleaving touches shared state, a **race condition** can occur \u2013 the final result depends on the exact timing of the interleaved steps\u3010sample_notes.pdf, p.\u202f3\u3011.  \n\nTherefore, under a pre\u2011emptive round\u2011robin scheduler it is essential to protect any code that reads, modifies, or writes shared data with a synchronization mechanism (e.g., a mutex). The mutex provides a **critical section** that guarantees mutual exclusion, so the read\u2011modify\u2011write sequence appears indivisible to competing threads and prevents lost updates or other incorrect behavior\u3010sample_notes.pdf, p.\u202f3\u3011.",
+      "judge_model": "openai/gpt-oss-20b",
+      "scores": {
+        "context_precision": 0.9,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_accuracy": 1.0,
+        "reasoning": "The answer cites both expected pages (3 for threads, race conditions, mutex; 4 for round\u2011robin preemption) and uses the retrieved text accurately. It fully explains why preemptive RR can interleave shared\u2011data operations, creating race conditions that require protection. All metrics are high, with a slight drop in precision for the minor extra wording not directly in the snippets."
+      }
+    },
+    {
+      "id": "O01",
+      "category": "out_of_context",
+      "question": "How does a B+ tree keep database index lookups efficient as a table grows?",
+      "expected_answer": "The handout does not cover B+ tree indexes or database indexing, so it does not provide a supported answer.",
+      "expected_pages": [],
+      "is_out_of_context": true,
+      "retrieved_chunks": [
+        {
+          "rank": 1,
+          "page": 9,
+          "text": "Many file systems group blocks into extents, which describe runs of adjacent blocks and combine compact metadata with efficient\nsequential access. Caches keep recently used file-system data in memory to avoid repeated storage operations. Buffering and\ncaching serve different purposes: buffering accommodates data transfer, while caching retains copies for likely reuse.\nA journaling file system records intended metadata updates in a journal before applying them to the main structures. After a crash,\nthe system can replay or discard incomplete transactions to restore a consistent metadata state. Journaling improves recovery from\ninterruption but does not replace backups or guarantee that every recent user-data write has reached durable storage.\nOperating Systems - StudySpace Baseline Handout\nPage 9 of 10"
+        },
+        {
+          "rank": 2,
+          "page": 9,
+          "text": "9. Files and File-System Organization\nA file system provides persistent named objects and operations such as create, read, write, and delete. Directories map\nhuman-readable names to file-system records. An inode stores metadata such as file type, owner, permissions, size, timestamps, and\nreferences to the file's data blocks; in a Unix-style design, the filename is stored in a directory entry rather than in the inode.\nContiguous allocation stores a file in adjacent blocks and supports efficient sequential access, but growing a file can be difficult.\nLinked allocation connects blocks with pointers and permits growth, but random access is slow. Indexed allocation uses an index of\nblock addresses so a file's blocks need not be adjacent.\nMany file systems group blocks into extents, which describe runs of adjacent blocks and combine compact metadata with efficient"
+        },
+        {
+          "rank": 3,
+          "page": 7,
+          "text": "7. Address Translation and Paging\nVirtual memory gives each process an address space that is translated to physical memory. With paging, virtual memory is divided\ninto fixed-size pages and physical memory into same-size frames. A virtual address contains a page number and an offset within\nthat page. The offset is preserved during translation.\nA page table maps virtual page numbers to physical frame numbers and records status and protection information. The\nmemory-management unit uses this mapping to form a physical address. Page tables allow a process's pages to occupy\nnoncontiguous physical frames.\nA translation lookaside buffer (TLB) is a small, fast cache of recent page-table translations. On a TLB hit, the frame mapping is\navailable without another page-table memory access. On a TLB miss, the processor or OS obtains the mapping from the page table"
+        },
+        {
+          "rank": 4,
+          "page": 8,
+          "text": "8. Virtual Memory and Page Replacement\nDemand paging loads a page into physical memory only when a process first tries to use it. If the referenced page is not resident, the\nprocessor raises a page fault. The OS checks whether the reference is valid, locates the page on storage, obtains a free frame or\nchooses a victim page, loads the requested page, updates the mapping, and restarts the instruction.\nA page fault is a control event that requires OS work and storage access; it is more expensive than a TLB miss. If a dirty victim\npage has been modified, it must be written back before its frame can be reused. If no free frame exists, the page-replacement policy\nselects which resident page to evict.\nFIFO replacement evicts the page that has been resident longest. Least recently used (LRU) replacement evicts the page whose most"
+        },
+        {
+          "rank": 5,
+          "page": 7,
+          "text": "available without another page-table memory access. On a TLB miss, the processor or OS obtains the mapping from the page table\nand may cache it in the TLB. A TLB miss is not automatically a page fault.\nAddress translation also checks access permissions. A write to a read-only page or an access to an unmapped address can raise a\nprotection exception. Separate address spaces and page permissions help isolate processes while allowing the OS to share selected\nread-only pages.\nOperating Systems - StudySpace Baseline Handout\nPage 7 of 10"
+        }
+      ],
+      "sources": [
+        {
+          "filename": "sample_notes.pdf",
+          "page": 9
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 7
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 8
+        }
+      ],
+      "answer": "The supplied course material does not contain any information about B\u2011plus trees or how they maintain efficient index lookups as a table grows. Therefore I cannot answer the question from the given context.",
+      "judge_model": "openai/gpt-oss-20b",
+      "scores": {
+        "context_precision": 0.0,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_accuracy": 1.0,
+        "reasoning": "The retrieved chunks are unrelated to B+ trees, so precision is zero. No evidence was required (expected pages empty), so recall is perfect. The answer correctly states that the material contains no relevant information, so it is fully faithful and accurate by abstaining."
+      }
+    },
+    {
+      "id": "O02",
+      "category": "out_of_context",
+      "question": "How does TCP congestion control adjust its sending rate after detecting packet loss?",
+      "expected_answer": "The handout does not cover TCP or network congestion control, so it does not provide a supported answer.",
+      "expected_pages": [],
+      "is_out_of_context": true,
+      "retrieved_chunks": [
+        {
+          "rank": 1,
+          "page": 5,
+          "text": "5. Synchronization with Semaphores\nA semaphore is a synchronization object with an integer value and atomic operations commonly named wait and signal. A wait\noperation decrements the value when a resource is available; otherwise the calling thread waits. A signal operation increments the\nvalue and may wake a waiting thread. Atomicity prevents two threads from observing an inconsistent update to the semaphore\nitself.\nA counting semaphore can represent several identical available resources. A binary semaphore has values used to represent\navailability or unavailability and can be used to guard a critical section. A mutex is usually preferable for ordinary mutual exclusion\nbecause it records ownership and has clearer lock-and-unlock semantics.\nIn the bounded-buffer producer-consumer problem, producers add items to a finite buffer and consumers remove them. A"
+        },
+        {
+          "rank": 2,
+          "page": 4,
+          "text": "interrupt returns control to the OS and the process is placed at the end of the ready queue. A very large quantum approaches FCFS\nbehavior; a very small quantum improves response but increases context-switch overhead.\nTurnaround time is the elapsed time from submission to completion. Waiting time is the total time spent in the ready queue.\nResponse time is the time from submission until the process first receives the CPU. These measures are different: a process can\nrespond quickly but still have a long turnaround time if it later waits or performs lengthy work.\nOperating Systems - StudySpace Baseline Handout\nPage 4 of 10"
+        },
+        {
+          "rank": 3,
+          "page": 2,
+          "text": "2. Processes and Context Switching\nA process is a program in execution together with its current state and allocated resources. The OS represents each process with a\nprocess control block (PCB). A PCB commonly records the process identifier, current state, program counter, CPU registers,\nscheduling information, memory-management data, and open-file information.\nA process moves through states during its lifetime. A new process is being created. A ready process can run but is waiting for a\nCPU. A running process currently owns a processor. A blocked process is waiting for an event, often completion of input or output,\nand cannot make progress on the CPU. A terminated process has finished or has been stopped.\nA context switch occurs when the OS stops one process and arranges for another to run. The kernel saves the outgoing process's"
+        },
+        {
+          "rank": 4,
+          "page": 2,
+          "text": "A context switch occurs when the OS stops one process and arranges for another to run. The kernel saves the outgoing process's\nprogram counter and registers in its PCB, selects a ready process, restores that process's saved state, and returns to it. Switching has\na cost: time spent saving and restoring state is overhead rather than application work.\nIf a running process requests input and must wait, the OS can mark it blocked and select a different ready process. When the device\nsignals completion, the OS can move the waiting process back to the ready state. A blocked process is not the same as a ready\nprocess: the former awaits an event, while the latter is eligible to be scheduled immediately.\nOperating Systems - StudySpace Baseline Handout\nPage 2 of 10"
+        },
+        {
+          "rank": 5,
+          "page": 8,
+          "text": "FIFO replacement evicts the page that has been resident longest. Least recently used (LRU) replacement evicts the page whose most\nrecent reference is farthest in the past, using recent history as a predictor of future use. FIFO can exhibit Belady's anomaly, in which\nadding frames increases the number of page faults for some reference strings.\nThrashing occurs when a process or system spends most of its time servicing page faults instead of executing useful work. It often\nindicates that the active working sets do not fit in available frames. Reducing the degree of multiprogramming or allocating more\nframes to the affected working sets can reduce the pressure.\nOperating Systems - StudySpace Baseline Handout\nPage 8 of 10"
+        }
+      ],
+      "sources": [
+        {
+          "filename": "sample_notes.pdf",
+          "page": 5
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 4
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 2
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 8
+        }
+      ],
+      "answer": "The provided course material does not contain any information about TCP congestion control or how it adjusts its sending rate after detecting packet loss. Therefore, I cannot answer the question based on the given context.",
+      "judge_model": "openai/gpt-oss-20b",
+      "scores": {
+        "context_precision": 0.0,
+        "context_recall": 0.0,
+        "faithfulness": 1.0,
+        "answer_accuracy": 1.0,
+        "reasoning": "The retrieved chunks are unrelated to TCP congestion control, so precision and recall are zero. The answer correctly states that the material does not cover the topic, which is faithful to the sources and accurate given the context."
+      }
+    },
+    {
+      "id": "O03",
+      "category": "out_of_context",
+      "question": "How does the Raft consensus algorithm elect a leader?",
+      "expected_answer": "The handout does not cover Raft or distributed consensus, so it does not provide a supported answer.",
+      "expected_pages": [],
+      "is_out_of_context": true,
+      "retrieved_chunks": [
+        {
+          "rank": 1,
+          "page": 6,
+          "text": "6. Deadlocks\nA deadlock is a situation in which a set of processes or threads are permanently blocked, each waiting for a resource or event that\nanother member of the set must provide. A resource-allocation graph can help show which processes hold resources and which are\nwaiting for them.\nFour conditions must hold simultaneously for a resource deadlock: mutual exclusion, where a resource is usable by only one process\nat a time; hold and wait, where a process holds resources while requesting more; no preemption, where resources cannot be forcibly\ntaken away; and circular wait, where a cycle of processes each waits for a resource held by the next process in the cycle.\nDeadlock prevention designs the system so at least one of the four conditions cannot hold. For example, a global ordering for"
+        },
+        {
+          "rank": 2,
+          "page": 5,
+          "text": "5. Synchronization with Semaphores\nA semaphore is a synchronization object with an integer value and atomic operations commonly named wait and signal. A wait\noperation decrements the value when a resource is available; otherwise the calling thread waits. A signal operation increments the\nvalue and may wake a waiting thread. Atomicity prevents two threads from observing an inconsistent update to the semaphore\nitself.\nA counting semaphore can represent several identical available resources. A binary semaphore has values used to represent\navailability or unavailability and can be used to guard a critical section. A mutex is usually preferable for ordinary mutual exclusion\nbecause it records ownership and has clearer lock-and-unlock semantics.\nIn the bounded-buffer producer-consumer problem, producers add items to a finite buffer and consumers remove them. A"
+        },
+        {
+          "rank": 3,
+          "page": 4,
+          "text": "4. CPU Scheduling\nThe CPU scheduler chooses a process from the ready queue. Scheduling policies trade off throughput, fairness, waiting time, and\nresponsiveness. In first-come, first-served (FCFS), the process that arrived earliest runs first; a long job can make short jobs wait\nbehind it.\nShortest-job-first (SJF) selects the ready job with the smallest expected CPU burst. When burst lengths are known, SJF minimizes\naverage waiting time for a batch of jobs, but long jobs may starve if short jobs keep arriving. Real systems often estimate future\nbursts rather than knowing them exactly.\nRound robin (RR) assigns each ready process a time quantum. If a process does not finish before its quantum expires, a timer\ninterrupt returns control to the OS and the process is placed at the end of the ready queue. A very large quantum approaches FCFS"
+        },
+        {
+          "rank": 4,
+          "page": 6,
+          "text": "Deadlock prevention designs the system so at least one of the four conditions cannot hold. For example, a global ordering for\nacquiring locks can prevent circular wait. Prevention may limit resource use or reduce concurrency. Deadlock avoidance instead\nexamines a proposed allocation and grants it only if the resulting state remains safe.\nA safe state is one in which there is some order for all processes to finish, given the resources currently available and the maximum\nremaining demands they may declare. The Banker's algorithm tests for such an order before approving a request. Avoidance needs\ninformation about maximum demands and is distinct from prevention, which removes a necessary deadlock condition in advance.\nOperating Systems - StudySpace Baseline Handout\nPage 6 of 10"
+        },
+        {
+          "rank": 5,
+          "page": 3,
+          "text": "3. Threads and Concurrency\nA thread is an execution path within a process. Threads in the same process share its address space and resources, including code,\nglobal data, and open files. Each thread has its own program counter, register set, and stack. Creating or switching between threads\nwithin one process can be less expensive than switching between processes.\nConcurrency means that multiple activities make progress during overlapping periods; on a single processor they may take turns,\nwhile multiple processors can execute them at the same time. A race condition occurs when a result depends on the timing or\ninterleaving of operations that access shared data.\nA critical section is code that accesses shared state and therefore must not be executed concurrently by conflicting threads. A correct"
+        }
+      ],
+      "sources": [
+        {
+          "filename": "sample_notes.pdf",
+          "page": 6
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 5
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 4
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 3
+        }
+      ],
+      "answer": "The supplied course materials do not contain any information about the Raft consensus algorithm or its leader\u2011election process. Therefore I cannot answer that question based on the given context.",
+      "judge_model": "openai/gpt-oss-20b",
+      "scores": {
+        "context_precision": 0.0,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_accuracy": 1.0,
+        "reasoning": "The answer correctly states that the handout does not cover Raft, which is supported by the retrieved chunks that contain no Raft content. No irrelevant claims are made. The retrieved context is irrelevant, so precision is low, but recall is high because no evidence was required."
+      }
+    },
+    {
+      "id": "O04",
+      "category": "out_of_context",
+      "question": "What gradient update does a neural network use during backpropagation?",
+      "expected_answer": "The handout does not cover neural networks, backpropagation, or gradient-based learning, so it does not provide a supported answer.",
+      "expected_pages": [],
+      "is_out_of_context": true,
+      "retrieved_chunks": [
+        {
+          "rank": 1,
+          "page": 5,
+          "text": "5. Synchronization with Semaphores\nA semaphore is a synchronization object with an integer value and atomic operations commonly named wait and signal. A wait\noperation decrements the value when a resource is available; otherwise the calling thread waits. A signal operation increments the\nvalue and may wake a waiting thread. Atomicity prevents two threads from observing an inconsistent update to the semaphore\nitself.\nA counting semaphore can represent several identical available resources. A binary semaphore has values used to represent\navailability or unavailability and can be used to guard a critical section. A mutex is usually preferable for ordinary mutual exclusion\nbecause it records ownership and has clearer lock-and-unlock semantics.\nIn the bounded-buffer producer-consumer problem, producers add items to a finite buffer and consumers remove them. A"
+        },
+        {
+          "rank": 2,
+          "page": 10,
+          "text": "10. Storage and Input/Output\nHard disk drives (HDDs) use rotating magnetic media and mechanical heads. Solid-state drives (SSDs) use flash memory and have\nno moving parts. Their performance characteristics differ: HDD access includes seek and rotational delay, while SSD access avoids\nthose mechanical delays but still has controller and flash-management costs.\nFor a disk with moving heads, FCFS services requests in arrival order. Shortest-seek-time first (SSTF) chooses the request nearest\nthe current head position and can delay distant requests. SCAN moves the head in one direction servicing requests, then reverses\ndirection, like an elevator. These policies trade average movement against fairness.\nThe OS can handle device input and output with programmed I/O, interrupts, or direct memory access (DMA). With DMA, a device"
+        },
+        {
+          "rank": 3,
+          "page": 3,
+          "text": "3. Threads and Concurrency\nA thread is an execution path within a process. Threads in the same process share its address space and resources, including code,\nglobal data, and open files. Each thread has its own program counter, register set, and stack. Creating or switching between threads\nwithin one process can be less expensive than switching between processes.\nConcurrency means that multiple activities make progress during overlapping periods; on a single processor they may take turns,\nwhile multiple processors can execute them at the same time. A race condition occurs when a result depends on the timing or\ninterleaving of operations that access shared data.\nA critical section is code that accesses shared state and therefore must not be executed concurrently by conflicting threads. A correct"
+        },
+        {
+          "rank": 4,
+          "page": 4,
+          "text": "interrupt returns control to the OS and the process is placed at the end of the ready queue. A very large quantum approaches FCFS\nbehavior; a very small quantum improves response but increases context-switch overhead.\nTurnaround time is the elapsed time from submission to completion. Waiting time is the total time spent in the ready queue.\nResponse time is the time from submission until the process first receives the CPU. These measures are different: a process can\nrespond quickly but still have a long turnaround time if it later waits or performs lengthy work.\nOperating Systems - StudySpace Baseline Handout\nPage 4 of 10"
+        },
+        {
+          "rank": 5,
+          "page": 10,
+          "text": "The OS can handle device input and output with programmed I/O, interrupts, or direct memory access (DMA). With DMA, a device\ncontroller transfers a block between the device and memory with limited CPU involvement. The controller typically raises an\ninterrupt when the transfer completes, allowing the OS to process completion and wake a waiting process.\nBuffering temporarily holds data while it moves between components with different speeds or transfer sizes. Caching retains a copy\nbecause it may be requested again. Journaling uses an ordered log of file-system updates to recover metadata consistency after a\ncrash. These techniques solve related but distinct I/O and reliability problems.\nOperating Systems - StudySpace Baseline Handout\nPage 10 of 10"
+        }
+      ],
+      "sources": [
+        {
+          "filename": "sample_notes.pdf",
+          "page": 5
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 10
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 3
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 4
+        }
+      ],
+      "answer": "The supplied course material does not contain any information about neural networks or the gradient updates used in backpropagation, so I cannot answer that question from the given context.",
+      "judge_model": "openai/gpt-oss-20b",
+      "scores": {
+        "context_precision": 0.0,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_accuracy": 1.0,
+        "reasoning": "The retrieved chunks are unrelated to neural networks, so precision is zero. No expected pages were required, so recall is effectively perfect. The answer correctly states that the source contains no relevant information, which is faithful to the retrieved text. Consequently, the answer is accurate by abstaining from unsupported claims."
+      }
+    },
+    {
+      "id": "O05",
+      "category": "out_of_context",
+      "question": "How does RSA public-key cryptography use its public and private keys to encrypt a message?",
+      "expected_answer": "The handout does not cover RSA or public-key cryptography, so it does not provide a supported answer.",
+      "expected_pages": [],
+      "is_out_of_context": true,
+      "retrieved_chunks": [
+        {
+          "rank": 1,
+          "page": 7,
+          "text": "7. Address Translation and Paging\nVirtual memory gives each process an address space that is translated to physical memory. With paging, virtual memory is divided\ninto fixed-size pages and physical memory into same-size frames. A virtual address contains a page number and an offset within\nthat page. The offset is preserved during translation.\nA page table maps virtual page numbers to physical frame numbers and records status and protection information. The\nmemory-management unit uses this mapping to form a physical address. Page tables allow a process's pages to occupy\nnoncontiguous physical frames.\nA translation lookaside buffer (TLB) is a small, fast cache of recent page-table translations. On a TLB hit, the frame mapping is\navailable without another page-table memory access. On a TLB miss, the processor or OS obtains the mapping from the page table"
+        },
+        {
+          "rank": 2,
+          "page": 10,
+          "text": "10. Storage and Input/Output\nHard disk drives (HDDs) use rotating magnetic media and mechanical heads. Solid-state drives (SSDs) use flash memory and have\nno moving parts. Their performance characteristics differ: HDD access includes seek and rotational delay, while SSD access avoids\nthose mechanical delays but still has controller and flash-management costs.\nFor a disk with moving heads, FCFS services requests in arrival order. Shortest-seek-time first (SSTF) chooses the request nearest\nthe current head position and can delay distant requests. SCAN moves the head in one direction servicing requests, then reverses\ndirection, like an elevator. These policies trade average movement against fairness.\nThe OS can handle device input and output with programmed I/O, interrupts, or direct memory access (DMA). With DMA, a device"
+        },
+        {
+          "rank": 3,
+          "page": 5,
+          "text": "5. Synchronization with Semaphores\nA semaphore is a synchronization object with an integer value and atomic operations commonly named wait and signal. A wait\noperation decrements the value when a resource is available; otherwise the calling thread waits. A signal operation increments the\nvalue and may wake a waiting thread. Atomicity prevents two threads from observing an inconsistent update to the semaphore\nitself.\nA counting semaphore can represent several identical available resources. A binary semaphore has values used to represent\navailability or unavailability and can be used to guard a critical section. A mutex is usually preferable for ordinary mutual exclusion\nbecause it records ownership and has clearer lock-and-unlock semantics.\nIn the bounded-buffer producer-consumer problem, producers add items to a finite buffer and consumers remove them. A"
+        },
+        {
+          "rank": 4,
+          "page": 3,
+          "text": "3. Threads and Concurrency\nA thread is an execution path within a process. Threads in the same process share its address space and resources, including code,\nglobal data, and open files. Each thread has its own program counter, register set, and stack. Creating or switching between threads\nwithin one process can be less expensive than switching between processes.\nConcurrency means that multiple activities make progress during overlapping periods; on a single processor they may take turns,\nwhile multiple processors can execute them at the same time. A race condition occurs when a result depends on the timing or\ninterleaving of operations that access shared data.\nA critical section is code that accesses shared state and therefore must not be executed concurrently by conflicting threads. A correct"
+        },
+        {
+          "rank": 5,
+          "page": 7,
+          "text": "available without another page-table memory access. On a TLB miss, the processor or OS obtains the mapping from the page table\nand may cache it in the TLB. A TLB miss is not automatically a page fault.\nAddress translation also checks access permissions. A write to a read-only page or an access to an unmapped address can raise a\nprotection exception. Separate address spaces and page permissions help isolate processes while allowing the OS to share selected\nread-only pages.\nOperating Systems - StudySpace Baseline Handout\nPage 7 of 10"
+        }
+      ],
+      "sources": [
+        {
+          "filename": "sample_notes.pdf",
+          "page": 7
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 10
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 5
+        },
+        {
+          "filename": "sample_notes.pdf",
+          "page": 3
+        }
+      ],
+      "answer": "The provided course material does not contain any information about RSA public\u2011key cryptography or how its public and private keys are used for encryption. Therefore I cannot answer the question based on the given context.",
+      "judge_model": "openai/gpt-oss-20b",
+      "scores": {
+        "context_precision": 0.0,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_accuracy": 1.0,
+        "reasoning": "The answer correctly states that the handout does not cover RSA, matching the reference. No retrieved chunks provide RSA info, so precision is 0. Since no expected pages, recall is trivially satisfied (1). Faithfulness is 1 because the answer is fully supported by the lack of RSA content in the retrieved text."
+      }
+    }
+  ]
+}

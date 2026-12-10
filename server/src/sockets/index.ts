@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Server as HttpServer } from "node:http";
 import jwt from "jsonwebtoken";
 import { MessageType } from "@prisma/client";
@@ -7,6 +8,7 @@ import { z } from "zod";
 import { config } from "../config";
 import { prisma } from "../db";
 import { redis } from "../redis";
+import { emitUserEvent } from "../services/room-events";
 import { requireMembership } from "../services/rooms";
 import { messageTypeSchema } from "../schemas/message";
 
@@ -99,6 +101,29 @@ function registerEvents(io: Server, socket: Socket): void {
     }
     try {
       await requireMembership(socket.data.userId, parsed.data.roomId);
+      const handledPrivately = await evaluateCrossQuestionReply(
+        parsed.data.roomId,
+        socket.data.userId,
+        parsed.data.content,
+      );
+      if (handledPrivately === "handled") {
+        console.info(
+          "Claimed message through pending_check (room_id=%s participant_id=%s)",
+          parsed.data.roomId,
+          socket.data.userId,
+        );
+        acknowledge?.({ ok: true, private: true });
+        return;
+      }
+      if (handledPrivately === "unavailable") {
+        acknowledge?.({ error: "The active understanding check could not be processed. Please retry." });
+        return;
+      }
+      console.info(
+        "Routing message to normal room chat (no active pending_check; room_id=%s participant_id=%s)",
+        parsed.data.roomId,
+        socket.data.userId,
+      );
       const saved = await prisma.message.create({
         data: {
           roomId: parsed.data.roomId,
@@ -149,6 +174,68 @@ function registerEvents(io: Server, socket: Socket): void {
       await broadcastPresence(io, roomId);
     }
   });
+}
+
+async function evaluateCrossQuestionReply(
+  roomId: string,
+  participantId: string,
+  reply: string,
+): Promise<"handled" | "none" | "unavailable"> {
+  try {
+    const response = await fetch(`${config.AI_SERVICE_URL}/evaluate-cross-question`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-service-key": config.AI_SERVICE_API_KEY,
+      },
+      body: JSON.stringify({
+        room_id: roomId,
+        participant_id: participantId,
+        reply,
+      }),
+    });
+    if (!response.ok) {
+      console.error(
+        "Could not evaluate cross-question reply (status=%s):",
+        response.status,
+        await response.text(),
+      );
+      return "unavailable";
+    }
+
+    const result = await response.json() as {
+      action?: "none" | "answer" | "clarification" | "skipped" | "in_progress" | "persistence_error";
+      handled?: boolean;
+      evaluated: boolean;
+      understanding_status?: "understood" | "partial_or_misconception" | "unsure";
+      understanding_feedback?: string;
+      follow_up_nudge?: string | null;
+      cross_question?: string;
+      private_answer?: string;
+      attempt_count?: number;
+      attempts_remaining?: number;
+      loop_closed?: boolean;
+      last_gap_summary?: string | null;
+    };
+    if (!result.handled || result.action === "none") return "none";
+    const event = {
+      ...result,
+      requestId: randomUUID(),
+      roomId,
+      userId: participantId,
+    };
+    if (result.action === "clarification") {
+      emitUserEvent(participantId, "cross-question-clarification", event);
+    } else if (result.action === "answer") {
+      emitUserEvent(participantId, "understanding-feedback", event);
+    } else {
+      emitUserEvent(participantId, "cross-question-state", event);
+    }
+    return "handled";
+  } catch (error) {
+    console.error("Could not evaluate cross-question reply:", error);
+    return "unavailable";
+  }
 }
 
 async function broadcastPresence(io: Server, roomId: string): Promise<void> {

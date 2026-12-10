@@ -1,0 +1,202 @@
+[
+  {
+    "id": "F01",
+    "category": "factual",
+    "question": "What are two goals of an operating system?",
+    "expected_answer": "An operating system manages and shares hardware resources, provides convenient abstractions for applications, and protects programs from one another. Any two of these goals are correct.",
+    "expected_pages": [1],
+    "is_out_of_context": false
+  },
+  {
+    "id": "F02",
+    "category": "factual",
+    "question": "What is the role of kernel mode?",
+    "expected_answer": "Kernel mode is the privileged processor mode in which the operating system can perform protected operations such as controlling devices and changing protection settings.",
+    "expected_pages": [1],
+    "is_out_of_context": false
+  },
+  {
+    "id": "F03",
+    "category": "factual",
+    "question": "Name four kinds of information commonly recorded in a process control block.",
+    "expected_answer": "A PCB commonly records a process identifier, state, program counter, CPU registers, scheduling information, memory-management data, and open-file information. Any four are sufficient.",
+    "expected_pages": [2],
+    "is_out_of_context": false
+  },
+  {
+    "id": "F04",
+    "category": "factual",
+    "question": "How does a blocked process differ from a ready process?",
+    "expected_answer": "A blocked process is waiting for an event, often I/O completion, and cannot currently progress on the CPU. A ready process is able to run but is waiting for a CPU.",
+    "expected_pages": [2],
+    "is_out_of_context": false
+  },
+  {
+    "id": "F05",
+    "category": "factual",
+    "question": "Which execution resources are private to each thread, and which are shared by threads in one process?",
+    "expected_answer": "Each thread has its own program counter, registers, and stack. Threads in the same process share the address space and resources such as code, global data, and open files.",
+    "expected_pages": [3],
+    "is_out_of_context": false
+  },
+  {
+    "id": "F06",
+    "category": "factual",
+    "question": "What three properties should a correct critical-section solution aim to provide?",
+    "expected_answer": "It should provide mutual exclusion, progress when the critical section is free, and bounded waiting so a thread is not postponed indefinitely.",
+    "expected_pages": [3],
+    "is_out_of_context": false
+  },
+  {
+    "id": "F07",
+    "category": "factual",
+    "question": "In round-robin scheduling, what happens when a process's time quantum expires before it finishes?",
+    "expected_answer": "A timer interrupt returns control to the OS, which places the unfinished process at the end of the ready queue so another process can run.",
+    "expected_pages": [4],
+    "is_out_of_context": false
+  },
+  {
+    "id": "F08",
+    "category": "factual",
+    "question": "Define response time and turnaround time.",
+    "expected_answer": "Response time is the time from submission until the process first receives the CPU. Turnaround time is the elapsed time from submission to completion.",
+    "expected_pages": [4],
+    "is_out_of_context": false
+  },
+  {
+    "id": "F09",
+    "category": "factual",
+    "question": "What do the wait and signal operations do on a semaphore?",
+    "expected_answer": "An atomic wait decrements the semaphore when a resource is available or blocks the caller otherwise. An atomic signal increments it and may wake a waiting thread.",
+    "expected_pages": [5],
+    "is_out_of_context": false
+  },
+  {
+    "id": "F10",
+    "category": "factual",
+    "question": "List the four conditions that must hold simultaneously for a resource deadlock.",
+    "expected_answer": "Mutual exclusion, hold and wait, no preemption, and circular wait.",
+    "expected_pages": [6],
+    "is_out_of_context": false
+  },
+  {
+    "id": "F11",
+    "category": "factual",
+    "question": "What is the purpose of a translation lookaside buffer?",
+    "expected_answer": "A TLB is a small, fast cache of recent page-table translations. On a hit, it provides the frame mapping without another page-table memory access.",
+    "expected_pages": [7],
+    "is_out_of_context": false
+  },
+  {
+    "id": "F12",
+    "category": "factual",
+    "question": "What steps does the OS take after a valid reference causes a page fault?",
+    "expected_answer": "The OS locates the page on storage, obtains a free frame or selects a victim, loads the requested page, updates the mapping, and restarts the faulting instruction.",
+    "expected_pages": [8],
+    "is_out_of_context": false
+  },
+  {
+    "id": "M01",
+    "category": "multi_hop",
+    "question": "How can a system call that must wait for input lead the OS to run a different process?",
+    "expected_answer": "A system call traps from user mode into the kernel. If the requested input is not ready, the OS marks the calling process blocked, saves its execution state in its PCB, selects a ready process, restores that process's state, and returns to it. The input completion can later make the original process ready.",
+    "expected_pages": [1, 2],
+    "is_out_of_context": false
+  },
+  {
+    "id": "M02",
+    "category": "multi_hop",
+    "question": "How would you use a mutex and semaphore operations to prevent races while a producer adds to a bounded buffer?",
+    "expected_answer": "The producer waits on the empty-slot semaphore, locks the buffer mutex, inserts the item, unlocks the mutex, and signals the full-slot semaphore. The mutex protects the shared buffer and the semaphores coordinate capacity and availability.",
+    "expected_pages": [3, 5],
+    "is_out_of_context": false
+  },
+  {
+    "id": "M03",
+    "category": "multi_hop",
+    "question": "A producer and consumer each wait for resources while holding locks. Which synchronization and deadlock concepts from the notes help explain the risk?",
+    "expected_answer": "Semaphore or mutex ordering coordinates access to the shared buffer, but holding resources while waiting can satisfy hold and wait. If locks form a cycle, circular wait can also hold; both are among the four necessary deadlock conditions. A consistent global lock order can prevent circular wait.",
+    "expected_pages": [5, 6],
+    "is_out_of_context": false
+  },
+  {
+    "id": "M04",
+    "category": "multi_hop",
+    "question": "Explain why a TLB miss and a page fault are not the same event, and describe what happens if the requested page is absent.",
+    "expected_answer": "A TLB miss means the fast translation cache lacks a mapping, so the page table can be consulted; the page may still be resident. A page fault means the referenced page is not resident or the access is invalid. For a valid absent page, the OS loads it into a frame, updates the mapping, and restarts the instruction.",
+    "expected_pages": [7, 8],
+    "is_out_of_context": false
+  },
+  {
+    "id": "M05",
+    "category": "multi_hop",
+    "question": "In round-robin scheduling, what state transition occurs at quantum expiry, and how does that differ from waiting for I/O?",
+    "expected_answer": "At quantum expiry the running process is preempted and placed back in the ready queue, where it remains eligible for CPU time. A process waiting for I/O is blocked until the event completes, after which it becomes ready.",
+    "expected_pages": [2, 4],
+    "is_out_of_context": false
+  },
+  {
+    "id": "M06",
+    "category": "multi_hop",
+    "question": "How do a file-system journal and storage buffering contribute differently to reliable I/O after a crash?",
+    "expected_answer": "Buffering temporarily holds data during transfers between components with different speeds or sizes. A journal records intended file-system metadata updates so incomplete transactions can be replayed or discarded after a crash, restoring metadata consistency. Buffering itself does not provide journal-based recovery.",
+    "expected_pages": [9, 10],
+    "is_out_of_context": false
+  },
+  {
+    "id": "M07",
+    "category": "multi_hop",
+    "question": "How can the OS learn that a DMA device transfer has finished, and what is the relationship between that event and an interrupt?",
+    "expected_answer": "With DMA, a device controller transfers a block between the device and memory with limited CPU involvement. The controller typically raises a hardware interrupt on completion; the OS handles it and can wake a process waiting for the I/O. Interrupts are asynchronous device events handled by privileged OS code.",
+    "expected_pages": [1, 10],
+    "is_out_of_context": false
+  },
+  {
+    "id": "M08",
+    "category": "multi_hop",
+    "question": "Why can preemptive round-robin scheduling make protecting shared data between threads important?",
+    "expected_answer": "Round robin can interrupt a running process at quantum expiry and let another ready process run. Concurrent threads can interleave shared-data operations, creating race conditions. Protecting a critical section with a mutex provides mutual exclusion during conflicting updates.",
+    "expected_pages": [3, 4],
+    "is_out_of_context": false
+  },
+  {
+    "id": "O01",
+    "category": "out_of_context",
+    "question": "How does a B+ tree keep database index lookups efficient as a table grows?",
+    "expected_answer": "The handout does not cover B+ tree indexes or database indexing, so it does not provide a supported answer.",
+    "expected_pages": [],
+    "is_out_of_context": true
+  },
+  {
+    "id": "O02",
+    "category": "out_of_context",
+    "question": "How does TCP congestion control adjust its sending rate after detecting packet loss?",
+    "expected_answer": "The handout does not cover TCP or network congestion control, so it does not provide a supported answer.",
+    "expected_pages": [],
+    "is_out_of_context": true
+  },
+  {
+    "id": "O03",
+    "category": "out_of_context",
+    "question": "How does the Raft consensus algorithm elect a leader?",
+    "expected_answer": "The handout does not cover Raft or distributed consensus, so it does not provide a supported answer.",
+    "expected_pages": [],
+    "is_out_of_context": true
+  },
+  {
+    "id": "O04",
+    "category": "out_of_context",
+    "question": "What gradient update does a neural network use during backpropagation?",
+    "expected_answer": "The handout does not cover neural networks, backpropagation, or gradient-based learning, so it does not provide a supported answer.",
+    "expected_pages": [],
+    "is_out_of_context": true
+  },
+  {
+    "id": "O05",
+    "category": "out_of_context",
+    "question": "How does RSA public-key cryptography use its public and private keys to encrypt a message?",
+    "expected_answer": "The handout does not cover RSA or public-key cryptography, so it does not provide a supported answer.",
+    "expected_pages": [],
+    "is_out_of_context": true
+  }
+]

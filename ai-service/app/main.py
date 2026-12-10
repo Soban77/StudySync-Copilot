@@ -7,8 +7,17 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.config import validate_configuration
+from app.memory import evict_room, refresh_recorded_turn
 from app.rag import CHROMA_DIRECTORY, delete_document, delete_room, ingest, stream_answer
-from app.schemas import AskRequest, DeleteDocumentRequest, DeleteRoomRequest, IngestResponse
+from app.schemas import (
+    AskRequest,
+    ClearMemoryRequest,
+    DeleteDocumentRequest,
+    DeleteRoomRequest,
+    EvaluateCrossQuestionRequest,
+    IngestResponse,
+    RecordTurnRequest,
+)
 from app.security import require_service_key
 
 logging.basicConfig(level=logging.INFO)
@@ -17,8 +26,12 @@ logger = logging.getLogger("study-copilot-ai")
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    logger.debug("Starting %s", _app.title)
     validate_configuration()
     CHROMA_DIRECTORY.mkdir(parents=True, exist_ok=True)
+    from app.qwen_explainer import initialize_pending_check_store
+
+    await initialize_pending_check_store()
     yield
 
 
@@ -27,7 +40,11 @@ app = FastAPI(title="Study Copilot AI Service", version="1.0.0", lifespan=lifesp
 
 @app.exception_handler(Exception)
 async def unhandled_exception(_request, error: Exception):
-    logger.exception("Unhandled AI service error", exc_info=error)
+    logger.exception(
+        "Unhandled AI service error (path=%s)",
+        _request.url.path,
+        exc_info=error,
+    )
     return JSONResponse(status_code=500, content={"detail": "Internal AI service error"})
 
 
@@ -58,11 +75,28 @@ async def delete_room_vectors(request: DeleteRoomRequest):
     return {"status": "deleted"}
 
 
+@app.post("/clear-memory", dependencies=[Depends(require_service_key)])
+async def clear_room_memory(request: ClearMemoryRequest):
+    evict_room(request.room_id)
+    return {"status": "cleared"}
+
+
+@app.post("/record-turn", dependencies=[Depends(require_service_key)])
+async def record_conversation_turn(request: RecordTurnRequest):
+    await refresh_recorded_turn(request.room_id, request.user, request.assistant)
+    return {"status": "recorded"}
+
+
 @app.post("/ask", dependencies=[Depends(require_service_key)])
 async def ask(request: AskRequest):
     async def events() -> AsyncIterator[str]:
         try:
-            async for event in stream_answer(request.room_id, request.question):
+            async for event in stream_answer(
+                request.room_id,
+                request.question,
+                participant_id=request.participant_id,
+                force_explain=request.force_explain,
+            ):
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
             yield "data: [DONE]\n\n"
         except HTTPException as error:
@@ -72,3 +106,20 @@ async def ask(request: AskRequest):
             yield f"data: {json.dumps({'type': 'error', 'text': 'Answer generation failed'})}\n\n"
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.post("/evaluate-cross-question", dependencies=[Depends(require_service_key)])
+async def evaluate_cross_question(request: EvaluateCrossQuestionRequest):
+    from app.qwen_explainer import handle_pending_cross_question_message
+
+    result = await handle_pending_cross_question_message(
+        request.room_id,
+        request.participant_id,
+        request.reply,
+    )
+    action = result["action"]
+    return {
+        **result,
+        "evaluated": action == "answer",
+        "handled": action != "none",
+    }
