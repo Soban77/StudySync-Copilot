@@ -8,9 +8,16 @@ import {
   Info, LoaderCircle, LogOut, Menu, MessageCircle, Plus, Send, Settings2, Sparkles,
   Trash2, UserPlus, Users, X,
 } from "lucide-react";
-import { API_URL, api, getToken } from "./api";
-import type { Message, MessageType, Room, User } from "./types";
+import { API_URL, api, apiRequest, getToken, setUnauthorizedHandler } from "./api";
+import type { Message, MessageType, PageAnchor, Room, User } from "./types";
 import ConfirmationModal from "./ConfirmationModal";
+import QuizInterface from "./QuizInterface";
+import type {
+  QuizAttempt,
+  QuizOffer,
+  QuizOption,
+  QuizReviewItem,
+} from "./types";
 
 type Membership = { room: Room; role: "ADMIN" | "STUDENT" };
 type RoomDocument = { id: string; filename: string; mimeType: string; createdAt: string };
@@ -24,7 +31,7 @@ type RoomInvite = {
 };
 type AuthResponse = { token: string; user: User };
 type PresenceUser = User;
-type AiStream = { requestId: string; userId: string; question: string; answer: string; messageType: MessageType; sources: Array<{ filename: string; page: number }> };
+type AiStream = { requestId: string; userId: string; question: string; answer: string; messageType: MessageType; sources: PageAnchor[] };
 type SupplementaryExplanation = { requestId: string; userId: string; text: string; triggerReason: string | null; crossQuestion: string | null };
 type UnderstandingStatus = "understood" | "partial_or_misconception" | "unsure";
 const understandingStatusLabel: Record<UnderstandingStatus, string> = {
@@ -41,6 +48,8 @@ type UnderstandingEvent = {
   pending_check_error?: string;
   understanding_status?: UnderstandingStatus;
   understanding_feedback?: string;
+  quiz_offer?: QuizOffer;
+  quiz_offer_error?: string;
   follow_up_nudge?: string | null;
   attempt_count?: number;
   attempts_remaining?: number;
@@ -58,6 +67,41 @@ type UnderstandingFeedback = {
   attemptsRemaining: number;
   loopClosed: boolean;
 };
+
+function readPageAnchors(metadata: Message["metadata"]): PageAnchor[] {
+  const raw = metadata?.anchors ?? metadata?.sources;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((item): item is PageAnchor => (
+    typeof item === "object"
+    && item !== null
+    && typeof (item as PageAnchor).filename === "string"
+    && typeof (item as PageAnchor).page === "number"
+  ));
+}
+
+function PageAnchorBadges({
+  anchors,
+  sourceStatus,
+}: {
+  anchors: PageAnchor[];
+  sourceStatus: unknown;
+}) {
+  if (!anchors.length) {
+    return sourceStatus === "supplementary_only"
+      ? <div className="page-anchor-list"><span className="page-anchor-unbacked">Supplementary explanation · not sourced from PDF pages</span></div>
+      : null;
+  }
+  return (
+    <div className="page-anchor-list" aria-label="Page / Section Anchors">
+      {anchors.map((anchor) => (
+        <span className="page-anchor-badge" key={anchor.anchor_id ?? `${anchor.document_id ?? anchor.filename}:${anchor.page}`} title={anchor.snippet ?? "Retrieved course passage"}>
+          <FileText size={12} />
+          <span><small>PAGE / SECTION ANCHOR</small><strong>{anchor.filename} · p. {anchor.page}{anchor.section ? ` · ${anchor.section}` : ""}</strong></span>
+        </span>
+      ))}
+    </div>
+  );
+}
 type PrivateClarification = {
   requestId: string;
   roomId: string;
@@ -94,7 +138,15 @@ const toUnderstandingFeedback = (
 };
 
 const displayTime = (value: string) => new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-const messageTypeLabel = (messageType: MessageType) => messageType === "CHAT" ? "Chat" : messageType === "PROMPT" ? "Prompt" : "RAG Query";
+const messageTypeLabel = (messageType: MessageType) => ({
+  CHAT: "Chat",
+  PROMPT: "Prompt",
+  RAG: "RAG Query",
+  QUIZ: "Quiz",
+  SUPPLEMENTARY_EXPLANATION: "Supplementary context",
+  UNDERSTANDING_CHECK: "Understanding check",
+  QUIZ_REVIEW: "Your quiz review",
+})[messageType];
 const appendMessage = (current: Message[], incoming: Message[]) => {
   const byId = new Map(current.map((item) => [item.id, item]));
   for (const item of incoming) byId.set(item.id, item);
@@ -104,6 +156,10 @@ const appendMessage = (current: Message[], incoming: Message[]) => {
 export default function App() {
   const [token, setToken] = useState(getToken());
   const [user, setUser] = useState<User | null>(() => {
+    if (!getToken()) {
+      localStorage.removeItem("study-user");
+      return null;
+    }
     const saved = localStorage.getItem("study-user");
     if (!saved) return null;
     try {
@@ -127,10 +183,13 @@ export default function App() {
   const [message, setMessage] = useState("");
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
-  const [sources, setSources] = useState<Array<{ filename: string; page: number }>>([]);
+  const [sources, setSources] = useState<PageAnchor[]>([]);
   const [beyondPdfExplanation, setBeyondPdfExplanation] = useState("");
   const [supplementaryExplanations, setSupplementaryExplanations] = useState<SupplementaryExplanation[]>([]);
   const [understandingFeedback, setUnderstandingFeedback] = useState<UnderstandingFeedback[]>([]);
+  const [quizOffer, setQuizOffer] = useState<QuizOffer | null>(null);
+  const [activeQuiz, setActiveQuiz] = useState<QuizAttempt | null>(null);
+  const [quizBusy, setQuizBusy] = useState(false);
   const [privateClarifications, setPrivateClarifications] = useState<PrivateClarification[]>([]);
   const [forceBeyondPdf, setForceBeyondPdf] = useState(false);
   const [typing, setTyping] = useState<string | null>(null);
@@ -170,7 +229,80 @@ export default function App() {
   const notesTimer = useRef<number | undefined>(undefined);
   const activeRoomRef = useRef<Room | null>(activeRoom);
   const activeAiRequestRef = useRef<string | null>(null);
+  const socketRef = useRef<Socket | null>(null);
   const roomMembership = useMemo(() => memberships.find(({ room }) => room.id === activeRoom?.id), [memberships, activeRoom]);
+
+  function clearSession(message = "") {
+    socketRef.current?.disconnect();
+    socketRef.current = null;
+    if (notesTimer.current) window.clearTimeout(notesTimer.current);
+    notesTimer.current = undefined;
+    activeRoomRef.current = null;
+    localStorage.removeItem("study-token");
+    localStorage.removeItem("study-user");
+    setToken(null);
+    setUser(null);
+    setSocket(null);
+    setMemberships([]);
+    setInvites([]);
+    setActiveRoom(null);
+    setMessages([]);
+    setDocuments([]);
+    setSelectedDocumentId(null);
+    setDocumentUrl(null);
+    setNotes("");
+    setMembers([]);
+    setTyping(null);
+    setMessage("");
+    setQuestion("");
+    setAnswer("");
+    setSources([]);
+    setBeyondPdfExplanation("");
+    setSupplementaryExplanations([]);
+    setUnderstandingFeedback([]);
+    setQuizOffer(null);
+    setActiveQuiz(null);
+    setPrivateClarifications([]);
+    setAiStreams({});
+    setIsStreaming(false);
+    setHasStreamingToken(false);
+    setForceBeyondPdf(false);
+    setQuizBusy(false);
+    setSending(false);
+    setRoomsLoading(false);
+    setHistoryLoading(false);
+    setDocumentsLoading(false);
+    setUploading(false);
+    setShowNotes(false);
+    setShowMembers(false);
+    setShowRoomDetails(false);
+    setShowInvites(false);
+    setShowInviteModal(false);
+    setMenuOpen(false);
+    setInviteEmail("");
+    setInviteCandidate(null);
+    setInviteFeedback("");
+    setInviteSent(false);
+    setInviteBusy(false);
+    setInviteLookup("idle");
+    setAcceptingInviteId(null);
+    setJoiningRoom(false);
+    setConfirmation(null);
+    setConfirmationBusy(false);
+    setRoomIdInput("");
+    setNotice("");
+    setAuthError(message);
+    setAuthMode("login");
+    activeAiRequestRef.current = null;
+    window.history.replaceState(null, "", "/");
+  }
+
+  useEffect(() => setUnauthorizedHandler((message) => {
+    const userMessage = message.toLowerCase().includes("expired")
+      ? "Your session has expired. Please sign in again."
+      : "Your session is no longer valid. Please sign in again.";
+    clearSession(userMessage);
+  }), []);
 
   useEffect(() => {
     activeRoomRef.current = activeRoom;
@@ -287,8 +419,20 @@ export default function App() {
       reconnectionAttempts: 8,
       reconnectionDelay: 600,
     });
+    socketRef.current = connection;
     setSocket(connection);
-    connection.on("connect_error", (error) => setNotice(error.message));
+    connection.on("connect_error", (error: Error & { data?: { code?: string } }) => {
+      const code = error.data?.code;
+      if (code === "AUTHENTICATION_REQUIRED" || code === "INVALID_TOKEN" || code === "SESSION_EXPIRED") {
+        if (getToken() !== token) return;
+        const userMessage = code === "SESSION_EXPIRED"
+          ? "Your session has expired. Please sign in again."
+          : "Your session is no longer valid. Please sign in again.";
+        clearSession(userMessage);
+      } else {
+        setNotice(error.message);
+      }
+    });
     connection.on("connect", () => {
       api<RoomInvite[]>("/api/invites")
         .then((loaded) => setInvites(loaded))
@@ -309,6 +453,11 @@ export default function App() {
     });
     connection.on("new-message", (incoming: Message) => {
       if (incoming.roomId === activeRoomRef.current?.id) setMessages((current) => appendMessage(current, [incoming]));
+    });
+    connection.on("message-removed", ({ roomId, messageId }: { roomId: string; messageId: string }) => {
+      if (roomId === activeRoomRef.current?.id) {
+        setMessages((current) => current.filter((message) => message.id !== messageId));
+      }
     });
     connection.on("invite-received", (incoming: RoomInvite) => {
       setInvites((current) => [incoming, ...current.filter((invite) => invite.id !== incoming.id)]);
@@ -336,7 +485,7 @@ export default function App() {
       messageType?: MessageType;
       message_type?: MessageType;
       text?: string;
-      sources?: Array<{ filename: string; page: number }>;
+      sources?: PageAnchor[];
       beyond_pdf_explanation?: string | null;
       explanation_triggered?: boolean;
       trigger_reason?: string | null;
@@ -413,6 +562,17 @@ export default function App() {
         ...current.filter((item) => item.requestId !== feedback.requestId),
         feedback,
       ].slice(-30));
+      if (event.quiz_offer && event.roomId === activeRoomRef.current?.id) {
+        setQuizOffer(event.quiz_offer);
+      }
+      if (event.quiz_offer_error) setNotice(event.quiz_offer_error);
+    });
+    connection.on("quiz-offer", (event: QuizOffer) => {
+      if (
+        event.userId !== user?.id
+        || event.roomId !== activeRoomRef.current?.id
+      ) return;
+      setQuizOffer(event);
     });
     connection.on("cross-question-clarification", (event: UnderstandingEvent & {
       private_answer?: string;
@@ -463,7 +623,11 @@ export default function App() {
       }
     });
     connection.on("room-notes", ({ notes: sharedNotes }: { notes: string }) => setNotes(sharedNotes));
-    return () => { connection.disconnect(); setSocket(null); };
+    return () => {
+      connection.disconnect();
+      if (socketRef.current === connection) socketRef.current = null;
+      setSocket(null);
+    };
   }, [token, user?.id]);
 
   useEffect(() => {
@@ -471,6 +635,8 @@ export default function App() {
     setMessages([]);
     setMembers([]);
     setDocuments([]);
+    setQuizOffer(null);
+    setActiveQuiz(null);
     setAiStreams({});
     setAnswer("");
     setSources([]);
@@ -504,6 +670,25 @@ export default function App() {
     api<{ notes: string }>(`/api/rooms/${activeRoom.id}/notes`)
       .then((response) => { if (!cancelled) setNotes(response.notes); })
       .catch((error: Error) => setNotice(error.message));
+    api<QuizAttempt | null>(`/api/quizzes/pending?roomId=${encodeURIComponent(activeRoom.id)}`)
+      .then((pendingQuiz) => {
+        if (cancelled || !pendingQuiz) return;
+        if (pendingQuiz.status === "in_progress") {
+          setActiveQuiz(pendingQuiz);
+        } else {
+          setQuizOffer({
+            attemptId: pendingQuiz.attemptId,
+            quizId: pendingQuiz.quizId,
+            roomId: pendingQuiz.roomId,
+            userId: user?.id ?? "",
+            mode: pendingQuiz.mode,
+            reason: pendingQuiz.mode === "followup" ? "followup" : "requested",
+            difficulty: pendingQuiz.difficulty as "followup" | "easy" | "medium" | "hard" | undefined,
+            totalQuestions: pendingQuiz.totalQuestions,
+          });
+        }
+      })
+      .catch((error: Error) => { if (!cancelled) setNotice(error.message); });
     return () => {
       cancelled = true;
       socket.emit("leave-room", { roomId: activeRoom.id });
@@ -518,9 +703,7 @@ export default function App() {
     }
     let cancelled = false;
     let objectUrl: string | null = null;
-    fetch(`${API_URL}/api/rooms/${activeRoom.id}/documents/${selected.id}/content`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
+    apiRequest(`/api/rooms/${activeRoom.id}/documents/${selected.id}/content`)
       .then(async (response) => {
         if (!response.ok) throw new Error("Could not load this course material");
         return response.blob();
@@ -565,14 +748,7 @@ export default function App() {
   }
 
   function signOut() {
-    socket?.disconnect();
-    localStorage.removeItem("study-token");
-    localStorage.removeItem("study-user");
-    setToken(null);
-    setUser(null);
-    setActiveRoom(null);
-    setMemberships([]);
-    setInvites([]);
+    clearSession();
   }
 
   async function createRoom(event: FormEvent<HTMLFormElement>) {
@@ -666,9 +842,8 @@ export default function App() {
     form.append("file", file);
     setUploading(true);
     try {
-      const response = await fetch(`${API_URL}/api/rooms/${activeRoom.id}/documents`, {
+      const response = await apiRequest(`/api/rooms/${activeRoom.id}/documents`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${getToken()}` },
         body: form,
       });
       const result = await response.json() as RoomDocument & { error?: string; detail?: string };
@@ -768,6 +943,86 @@ export default function App() {
     }
   }
 
+  async function startOfferedQuiz(difficulty?: "easy" | "medium" | "hard", questionCount?: 1 | 2 | 3) {
+    if (!quizOffer || !activeRoom || quizOffer.roomId !== activeRoom.id || quizBusy) return;
+    setQuizBusy(true);
+    try {
+      let attempt: QuizAttempt;
+      if (quizOffer.attemptId && quizOffer.quizId) {
+        attempt = await api<QuizAttempt>(`/api/quizzes/${quizOffer.attemptId}/accept`, {
+          method: "POST",
+          body: JSON.stringify({ roomId: activeRoom.id, quizId: quizOffer.quizId, questionCount }),
+        });
+      } else {
+        if (!quizOffer.documentId || !difficulty) {
+          throw new Error("Choose a difficulty level for the document quiz.");
+        }
+        const generated = await api<{ offer: QuizOffer; attempt: QuizAttempt }>("/api/quizzes/generate", {
+          method: "POST",
+          body: JSON.stringify({
+            roomId: activeRoom.id,
+            documentId: quizOffer.documentId,
+            difficulty,
+          }),
+        });
+        attempt = await api<QuizAttempt>(`/api/quizzes/${generated.offer.attemptId}/accept`, {
+          method: "POST",
+          body: JSON.stringify({ roomId: activeRoom.id, quizId: generated.offer.quizId }),
+        });
+      }
+      setQuizOffer(null);
+      setActiveQuiz(attempt);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "The quiz could not be opened.");
+    } finally {
+      setQuizBusy(false);
+    }
+  }
+
+  async function dismissQuizOffer() {
+    if (!quizOffer) return;
+    try {
+      if (quizOffer.attemptId && quizOffer.quizId) {
+        await api<void>(`/api/quizzes/${quizOffer.attemptId}/decline`, {
+          method: "POST",
+          body: JSON.stringify({ roomId: quizOffer.roomId, quizId: quizOffer.quizId }),
+        });
+      }
+      setQuizOffer(null);
+      setNotice("You can keep chatting and take a quiz later.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "The quiz offer could not be dismissed.");
+    }
+  }
+
+  async function submitQuiz(
+    answers: Array<{ questionIndex: number; selectedOption: QuizOption | null }>,
+    status: "COMPLETED" | "EXITED_EARLY",
+    scoreAttempted: boolean,
+  ): Promise<{ attempt: QuizAttempt; review: QuizReviewItem[]; unscored: boolean }> {
+    if (!activeQuiz) throw new Error("No quiz attempt is active.");
+    const result = await api<{
+      attempt: QuizAttempt;
+      review: QuizReviewItem[];
+      unscored: boolean;
+    }>(`/api/quizzes/${activeQuiz.attemptId}/submit`, {
+      method: "POST",
+      body: JSON.stringify({
+        roomId: activeQuiz.roomId,
+        quizId: activeQuiz.quizId,
+        answers,
+        status,
+        scoreAttempted,
+      }),
+    });
+    setActiveQuiz(result.attempt);
+    if (scoreAttempted) {
+      const history = await api<Message[]>(`/api/rooms/${activeQuiz.roomId}/messages`);
+      setMessages((current) => appendMessage(current, history));
+    }
+    return result;
+  }
+
   function sendMessage(event?: { preventDefault: () => void }) {
     event?.preventDefault();
     if (!message.trim() || !activeRoom || sending) return;
@@ -789,18 +1044,31 @@ export default function App() {
     if (!activeRoom || !question.trim() || isStreaming) return;
     const prompt = question.trim();
     setQuestion("");
+    setQuizOffer(null);
+    if (
+      selectedDocumentId
+      && /\b(?:quiz me|quizzed on|test me|make (?:me )?(?:a )?quiz|generate (?:a )?quiz|mcq|multiple.choice questions|quiz on (?:the )?(?:pdf|document|material|topic|course|this))\b/i.test(prompt)
+    ) {
+      setQuizOffer({
+        roomId: activeRoom.id,
+        userId: user?.id ?? "",
+        documentId: selectedDocumentId,
+        mode: "general",
+        reason: "requested",
+      });
+      return;
+    }
     setAnswer("");
     setSources([]);
     setBeyondPdfExplanation("");
     setIsStreaming(true);
     setHasStreamingToken(false);
     setNotice("");
-    const tokenValue = getToken();
     const useSocket = Boolean(socket?.connected);
     let pending = "";
-    fetch(`${API_URL}/api/ai/ask`, {
+    apiRequest("/api/ai/ask", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokenValue}` },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         roomId: activeRoom.id,
         question: prompt,
@@ -822,7 +1090,7 @@ export default function App() {
             const event = JSON.parse(line.slice(6)) as {
               type?: string;
               text?: string;
-              sources?: Array<{ filename: string; page: number }>;
+              sources?: PageAnchor[];
               requestId?: string;
               userId?: string;
               beyond_pdf_explanation?: string | null;
@@ -832,6 +1100,8 @@ export default function App() {
               pending_check_error?: string;
               understanding_status?: UnderstandingStatus;
               understanding_feedback?: string;
+              quiz_offer?: QuizOffer;
+              quiz_offer_error?: string;
               follow_up_nudge?: string | null;
               action?: "clarification" | "skipped" | "in_progress" | "persistence_error";
               private_answer?: string;
@@ -876,6 +1146,8 @@ export default function App() {
                   feedback,
                 ].slice(-30));
               }
+              if (event.quiz_offer) setQuizOffer(event.quiz_offer);
+              if (event.quiz_offer_error) setNotice(event.quiz_offer_error);
             } else if (!useSocket && event.type === "cross-question-clarification") {
               if (event.requestId && event.private_answer) {
                 setPrivateClarifications((current) => [
@@ -921,6 +1193,7 @@ export default function App() {
     }).catch((error: Error) => setNotice(error.message)).finally(() => setIsStreaming(false));
   }
 
+  const visibleQuizOffer = quizOffer?.roomId === activeRoom?.id ? quizOffer : null;
   if (!token) return <AuthScreen mode={authMode} setMode={setAuthMode} onSubmit={authenticate} error={authError} busy={busy} />;
 
   return (
@@ -974,7 +1247,7 @@ export default function App() {
         </aside>
 
         <section className="document-pane">
-          <div className="pane-heading"><div><span className="eyebrow">COURSE MATERIAL</span><h2>Lecture notes</h2></div><button className="icon-button" title="Upload document (room admins)" onClick={() => uploadRef.current?.click()} disabled={!activeRoom || roomMembership?.role !== "ADMIN" || uploading}>{uploading ? <LoaderCircle className="spin" size={17} /> : <Plus size={17} />}</button><input ref={uploadRef} type="file" accept=".pdf,.txt,.md" hidden onChange={uploadDocument} /></div>
+          <div className="pane-heading"><div><span className="eyebrow">COURSE MATERIAL</span><h2>Lecture notes</h2></div><div className="document-actions"><button className="icon-button quiz-trigger" title="Create a whole-document quiz" onClick={() => { if (activeRoom && selectedDocumentId && user) setQuizOffer({ roomId: activeRoom.id, userId: user.id, documentId: selectedDocumentId, mode: "general", reason: "requested" }); }} disabled={!activeRoom || !selectedDocumentId}><CircleHelp size={16} /></button><button className="icon-button" title="Upload document (room admins)" onClick={() => uploadRef.current?.click()} disabled={!activeRoom || roomMembership?.role !== "ADMIN" || uploading}>{uploading ? <LoaderCircle className="spin" size={17} /> : <Plus size={17} />}</button><input ref={uploadRef} type="file" accept=".pdf,.txt,.md" hidden onChange={uploadDocument} /></div></div>
           {uploading && <div className="upload-progress"><LoaderCircle className="spin" size={15} /> Uploading and indexing course material...</div>}
           <div className="document-card">
             {selectedDocumentId && documentUrl ? <iframe className="document-preview" src={documentUrl} title={documents.find((document) => document.id === selectedDocumentId)?.filename ?? "Course material"} /> : <div className="document-cover"><div className="cover-orb" /><div className="cover-tag">WEEK 04 · LECTURE</div><div className="cover-title">The science<br />of learning</div><div className="cover-rule" /><div className="cover-subtitle">Memory, focus & the brain</div><div className="cover-footer">STUDYSPACE COURSE MATERIALS</div></div>}
@@ -989,6 +1262,32 @@ export default function App() {
           <div className="chat-header"><div className="chat-title-wrap"><button className="mobile-menu icon-button" aria-label="Open rooms" onClick={() => setMenuOpen((v) => !v)}><Menu size={18} /></button><div><h1>{activeRoom?.name ?? "Welcome to Studyspace"}</h1><p><span className="online-dot" /> {members.length} studying now <span className="header-divider">·</span> Focus room</p></div></div><div className="chat-controls">{activeRoom && <button className="icon-button" title="Room details and share link" aria-label="Room details and share link" onClick={() => setShowRoomDetails(true)}><Info size={17} /></button>}<button className={`icon-button ${showNotes ? "active-control" : ""}`} title="Collaborative room notes" onClick={() => setShowNotes((value) => !value)}><FileText size={17} /></button><button className="member-count" onClick={() => setShowMembers((v) => !v)}><Users size={15} /> {members.length} <div className="avatar-stack">{members.slice(0, 3).map((person, index) => <span className={`avatar-stack-item color-${index}`} key={person.id}>{person.name.slice(0, 1).toUpperCase()}</span>)}</div></button><button className={`icon-button ${showCopilot ? "active-control" : ""}`} onClick={() => setShowCopilot((v) => !v)} title="Toggle AI copilot"><Bot size={18} /></button></div></div>
           {roomMembership && <div className="room-actions">{roomMembership.role === "ADMIN" && <button onClick={() => { setInviteEmail(""); setInviteCandidate(null); setInviteFeedback(""); setInviteSent(false); setShowInviteModal(true); }} title="Invite a registered user"><UserPlus size={14} /> Invite user</button>}<button onClick={confirmRoomExit} title={roomMembership.role === "ADMIN" ? "Delete room" : "Leave room"}><LogOut size={14} /> {roomMembership.role === "ADMIN" ? "Delete room" : "Leave room"}</button>{roomMembership.role === "ADMIN" && <button onClick={confirmClearHistory} title="Clear room chat history"><Trash2 size={14} /> Clear history</button>}</div>}
           <div className="session-banner"><span className="banner-icon"><Sparkles size={15} /></span><span><strong>Make this a focused session.</strong> Share what you’re working on and learn together.</span><button onClick={() => setNotice("Focus session started. You're all set!")}>Start focus <span>→</span></button></div>
+          <AnimatePresence>
+            {visibleQuizOffer && <motion.div className="quiz-offer-card" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}>
+              <div className="quiz-offer-copy">
+                <strong>{visibleQuizOffer.mode === "followup" ? "A quick quiz is ready" : "Ready to check your document coverage?"}</strong>
+                <span>{visibleQuizOffer.mode === "followup" ? "Choose a 1, 2, or 3 question follow-up quiz, or skip and keep chatting." : visibleQuizOffer.attemptId ? `Your ${visibleQuizOffer.difficulty ?? "document"} quiz is ready when you are.` : visibleQuizOffer.reason === "coverage" ? "You have covered at least 75% of this document in the session." : "Choose a difficulty for a 10-question quiz on this document."}</span>
+              </div>
+              {visibleQuizOffer.mode === "followup" ? (
+                <div className="quiz-difficulty-actions" aria-label="Choose follow-up quiz length">
+                  {([1, 2, 3] as const)
+                    .filter((count) => count <= (visibleQuizOffer.totalQuestions ?? 3))
+                    .map((count) => <button key={count} disabled={quizBusy} onClick={() => startOfferedQuiz(undefined, count)}>{count} {count === 1 ? "question" : "questions"}</button>)}
+                </div>
+              ) : visibleQuizOffer.attemptId ? (
+                <button className="button-primary" disabled={quizBusy} onClick={() => startOfferedQuiz()}>
+                  {quizBusy ? <LoaderCircle className="spin" size={14} /> : <Check size={14} />} Take quiz
+                </button>
+              ) : (
+                <div className="quiz-difficulty-actions">
+                  {(["easy", "medium", "hard"] as const).map((difficulty) => (
+                    <button key={difficulty} disabled={quizBusy} onClick={() => startOfferedQuiz(difficulty)}>{difficulty}</button>
+                  ))}
+                </div>
+              )}
+              <button className="quiz-text-action" disabled={quizBusy} onClick={dismissQuizOffer}>Skip / continue chatting</button>
+            </motion.div>}
+          </AnimatePresence>
           <div className="chat-body">
             {!activeRoom ? <div className="welcome-empty"><div className="empty-icon"><MessageCircle size={24} /></div><h2>Your next great study session starts here</h2><p>Create a room or join a study group to chat, share resources, and ask the AI copilot questions.</p><button className="button-primary" onClick={() => setMenuOpen(true)}><Plus size={16} /> Create a study room</button></div> : showNotes ? <div className="room-notes"><div><strong>Shared room notes</strong><span>Changes sync live with everyone in this room.</span></div><textarea value={notes} onChange={(event) => updateNotes(event.target.value)} maxLength={20000} placeholder="Capture ideas, questions, and key takeaways together..." /><span className="notes-count">{notes.length.toLocaleString()} / 20,000 characters</span></div> :
               historyLoading ? <div className="loading-state"><LoaderCircle className="spin" size={20} /><span>Loading room history...</span></div> :
@@ -998,13 +1297,42 @@ export default function App() {
                   const messageType = item.message_type ?? item.messageType ?? "CHAT";
                   const isAssistant = item.role === "ASSISTANT";
                   const isOwn = !isAssistant && item.user?.id === user?.id;
-                  const author = isAssistant ? "Study Copilot" : isOwn ? "You" : item.user?.name ?? "Former member";
-                  return <motion.article className={`message-row ${isOwn ? "message-own" : ""} ${isAssistant ? "message-assistant" : ""} message-type-${messageType.toLowerCase()}`} key={item.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}><span className={`avatar ${isAssistant ? "avatar-ai" : isOwn ? "avatar-self" : "avatar-other"}`}>{isAssistant ? <Bot size={15} /> : item.user?.name.slice(0, 1).toUpperCase() ?? "?"}</span><div className="message-content"><div className="message-meta"><strong>{author}</strong><span className={`message-type-badge badge-${messageType.toLowerCase()}`}>{messageTypeLabel(messageType)}</span><time>{displayTime(item.createdAt)}</time></div><div className="message-bubble"><MarkdownContent content={item.content} /></div></div></motion.article>;
+                  const author = messageType === "QUIZ_REVIEW" ? "Your quiz review" : isAssistant ? "Study Copilot" : isOwn ? "You" : item.user?.name ?? "Former member";
+                  const checkOwner = isAssistant && messageType === "UNDERSTANDING_CHECK" ? item.user?.name ?? "Room participant" : null;
+                  const peerRespondent = messageType === "UNDERSTANDING_CHECK" && typeof item.metadata?.respondentName === "string"
+                    ? item.metadata.respondentName
+                    : null;
+                  const questionTurnId = item.questionTurnId ?? (typeof item.metadata?.questionTurnId === "string" ? item.metadata.questionTurnId : null);
+                  const pageAnchors = readPageAnchors(item.metadata);
+                  const sourceStatus = item.metadata?.sourceStatus;
+                  return (
+                    <motion.article
+                      className={`message-row ${isOwn ? "message-own" : ""} ${isAssistant ? "message-assistant" : ""} message-type-${messageType.toLowerCase()}`}
+                      key={item.id}
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                    >
+                      <span className={`avatar ${isAssistant ? "avatar-ai" : isOwn ? "avatar-self" : "avatar-other"}`}>
+                        {isAssistant ? <Bot size={15} /> : item.user?.name.slice(0, 1).toUpperCase() ?? "?"}
+                      </span>
+                      <div className="message-content">
+                        <div className="message-meta">
+                          <strong>{author}</strong>
+                          <span className={`message-type-badge badge-${messageType.toLowerCase()}`}>{messageTypeLabel(messageType)}</span>
+                          {checkOwner && <span className="check-attribution">For {checkOwner}</span>}
+                          {peerRespondent && isAssistant && <span className="check-attribution">Peer answer by {peerRespondent}</span>}
+                          {messageType === "UNDERSTANDING_CHECK" && questionTurnId && <span className="check-turn-reference">Turn {questionTurnId.slice(0, 8)}</span>}
+                          <time>{displayTime(item.createdAt)}</time>
+                        </div>
+                        <div className="message-bubble"><MarkdownContent content={item.content} /></div>
+                        {(messageType === "RAG" || messageType === "SUPPLEMENTARY_EXPLANATION") && (
+                          <PageAnchorBadges anchors={pageAnchors} sourceStatus={sourceStatus} />
+                        )}
+                      </div>
+                    </motion.article>
+                  );
                 })}
                 {Object.values(aiStreams).map((stream) => <motion.article className={`message-row message-assistant message-type-${stream.messageType.toLowerCase()}`} key={stream.requestId} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}><span className="avatar avatar-ai"><Bot size={15} /></span><div className="message-content"><div className="message-meta"><strong>Study Copilot</strong><span className={`message-type-badge badge-${stream.messageType.toLowerCase()}`}>{messageTypeLabel(stream.messageType)}</span><time>{stream.answer ? "Responding..." : "Thinking..."}</time></div><div className="message-bubble">{stream.answer ? <MarkdownContent content={stream.answer} /> : <div className="thinking-inline"><LoaderCircle className="spin" size={14} /> Copilot is thinking...</div>}</div></div></motion.article>)}
-                {supplementaryExplanations.map((item) => <motion.article className="message-row message-assistant supplementary-row" key={`supplementary-${item.requestId}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}><span className="avatar avatar-ai"><Sparkles size={14} /></span><div className="message-content"><div className="message-meta"><strong>Supplementary context</strong><span className="supplementary-badge">Beyond the PDF</span><time>{item.userId === user?.id ? "For you" : "Study group"}</time></div><div className="message-bubble supplementary-bubble"><MarkdownContent content={item.text} />{item.crossQuestion && <div className="cross-question"><strong>Check your understanding</strong><p>{item.crossQuestion}</p></div>}</div></div></motion.article>)}
-                {privateClarifications.filter((item) => item.roomId === activeRoom?.id && item.userId === user?.id).map((item) => <motion.article className="message-row message-assistant understanding-row" key={`clarification-${item.requestId}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}><span className="avatar avatar-ai"><CircleHelp size={15} /></span><div className="message-content"><div className="message-meta"><strong>Private clarification</strong><span className="understanding-status">{item.attemptsRemaining} retries left</span></div><div className="message-bubble understanding-bubble"><MarkdownContent content={item.text} />{item.crossQuestion && <p className="understanding-nudge">When ready, answer: {item.crossQuestion}</p>}</div></div></motion.article>)}
-                {understandingFeedback.filter((item) => item.roomId === activeRoom?.id && item.userId === user?.id).map((item) => <motion.article className="message-row message-assistant understanding-row" key={`understanding-${item.requestId}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}><span className="avatar avatar-ai"><CircleHelp size={15} /></span><div className="message-content"><div className="message-meta"><strong>Understanding check</strong><span className="understanding-status">{understandingStatusLabel[item.status]}{!item.loopClosed && ` · ${item.attemptsRemaining} retries left`}</span></div><div className="message-bubble understanding-bubble"><p className="understanding-question">{item.crossQuestion}</p><p>{item.feedback}</p>{item.followUpNudge && <p className="understanding-nudge">{item.followUpNudge}</p>}</div></div></motion.article>)}
               </>}
             {typing && <div className="typing-row"><span className="typing-dot" /><span>{typing} is typing</span><span className="typing-ellipsis"><i /><i /><i /></span></div>}
             <div ref={endRef} />
@@ -1054,6 +1382,7 @@ export default function App() {
         onCancel={() => setConfirmation(null)}
         onConfirm={runConfirmation}
       />
+      {activeQuiz && <QuizInterface attempt={activeQuiz} onSubmit={submitQuiz} onClose={() => setActiveQuiz(null)} />}
     </main>
   );
 }

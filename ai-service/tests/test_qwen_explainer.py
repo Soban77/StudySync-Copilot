@@ -8,6 +8,212 @@ from app import qwen_explainer
 
 
 class QwenExplainerTests(unittest.TestCase):
+    def test_other_participant_message_does_not_touch_pending_check(self) -> None:
+        qwen_explainer.store_pending_cross_question(
+            "shared-room", "student-a", "Explain mutex locking",
+            "A mutex protects shared state.", "How does a mutex prevent races?",
+            "turn-a",
+        )
+        action, pending = qwen_explainer.route_pending_cross_question_message(
+            "shared-room", "student-b", "What is virtual memory?",
+        )
+        self.assertEqual((action, pending), ("none", None))
+        self.assertIn(("shared-room", "student-a"), qwen_explainer._PENDING_CROSS_QUESTIONS)
+
+    def test_newer_peer_topic_supersedes_stale_check_without_retry(self) -> None:
+        qwen_explainer.store_pending_cross_question(
+            "shared-room", "student-a", "Explain mutex locking",
+            "A mutex protects shared state.", "How does a mutex prevent races?",
+            "turn-a",
+        )
+        pending = qwen_explainer._PENDING_CROSS_QUESTIONS[("shared-room", "student-a")]
+        newer_messages = [{
+            "userId": "student-b", "role": "USER", "messageType": "RAG",
+            "content": "How does virtual memory paging work?",
+            "createdAt": pending["created_at"] + 1,
+        }]
+        action, closed = qwen_explainer.route_pending_cross_question_message(
+            "shared-room", "student-a", "Can you explain virtual memory paging?",
+            newer_messages,
+        )
+        self.assertEqual(action, "superseded")
+        self.assertEqual(closed["question_turn_id"], "turn-a")
+        self.assertEqual(closed["attempt_count"], 0)
+        self.assertNotIn(("shared-room", "student-a"), qwen_explainer._PENDING_CROSS_QUESTIONS)
+
+    def test_missing_newer_room_messages_preserves_legacy_reply_routing(self) -> None:
+        qwen_explainer.store_pending_cross_question(
+            "shared-room", "student-a", "Explain mutex locking",
+            "A mutex protects shared state.", "How does a mutex prevent races?",
+        )
+        action, _ = qwen_explainer.route_pending_cross_question_message(
+            "shared-room", "student-a", "It prevents concurrent writes.",
+        )
+        self.assertEqual(action, "answer")
+
+    def test_peer_answer_is_evaluated_without_mutating_owner_check_then_owner_can_complete(self) -> None:
+        async def scenario() -> None:
+            room_id = "peer-check-room"
+            owner_id = "check-owner"
+            peer_id = "helpful-peer"
+            qwen_explainer.store_pending_cross_question(
+                room_id,
+                owner_id,
+                "Explain mutex locking",
+                "A mutex protects shared state and prevents races.",
+                "How does a mutex prevent races?",
+                "owner-question-turn",
+            )
+            qwen_explainer.store_pending_cross_question(
+                room_id,
+                peer_id,
+                "Explain database transactions",
+                "Transactions group database operations into one unit.",
+                "What does atomicity guarantee?",
+                "peer-question-turn",
+            )
+            check_key = (room_id, owner_id)
+            peer_check_key = (room_id, peer_id)
+            before = dict(qwen_explainer._PENDING_CROSS_QUESTIONS[check_key])
+            peer_before = dict(qwen_explainer._PENDING_CROSS_QUESTIONS[peer_check_key])
+            with patch.object(qwen_explainer, "_hydrate_pending_check_state", new=AsyncMock()), \
+                 patch.object(qwen_explainer, "_persist_pending_check_state", new=AsyncMock(return_value=True)), \
+                 patch.object(
+                     qwen_explainer,
+                     "evaluate_cross_question_reply",
+                     new=AsyncMock(side_effect=[
+                         {
+                             "understanding_status": "partial_or_misconception",
+                             "understanding_feedback": "The answer is partially correct.",
+                             "accurate_points": ["It prevents races."],
+                             "missing_or_unclear": ["It does so by controlling access."],
+                         },
+                         {
+                             "understanding_status": "understood",
+                             "understanding_feedback": "Correct: the mutex serializes access.",
+                             "accurate_points": ["It serializes access."],
+                             "missing_or_unclear": [],
+                         },
+                     ]),
+                 ):
+                peer_result = await qwen_explainer.handle_pending_cross_question_message(
+                    room_id,
+                    peer_id,
+                    "It prevents races by ensuring only one thread accesses the shared state at a time.",
+                )
+                self.assertEqual(peer_result["action"], "peer_answer")
+                self.assertEqual(peer_result["check_owner_id"], owner_id)
+                self.assertEqual(peer_result["submitting_participant_id"], peer_id)
+                self.assertEqual(peer_result["question_turn_id"], "owner-question-turn")
+                self.assertEqual(peer_result["attempt_count"], 0)
+                self.assertEqual(qwen_explainer._PENDING_CROSS_QUESTIONS[check_key], before)
+                self.assertEqual(qwen_explainer._PENDING_CROSS_QUESTIONS[peer_check_key], peer_before)
+
+                owner_result = await qwen_explainer.handle_pending_cross_question_message(
+                    room_id,
+                    owner_id,
+                    "It prevents races by ensuring only one thread accesses shared state.",
+                )
+                self.assertEqual(owner_result["action"], "answer")
+                self.assertEqual(owner_result["question_turn_id"], "owner-question-turn")
+                self.assertEqual(owner_result["understanding_status"], "understood")
+                self.assertTrue(owner_result["loop_closed"])
+                self.assertNotIn(check_key, qwen_explainer._PENDING_CROSS_QUESTIONS)
+
+        asyncio.run(scenario())
+
+    def test_understood_confirmation_closes_only_the_owner_check_without_retry(self) -> None:
+        async def scenario() -> None:
+            room_id, participant_id = "confirmation-room", "confirmation-owner"
+            qwen_explainer.store_pending_cross_question(
+                room_id, participant_id, "Explain mutex locking",
+                "A mutex serializes access.", "How does it prevent races?", "confirmation-turn",
+            )
+            key = (room_id, participant_id)
+            with patch.object(qwen_explainer, "_hydrate_pending_check_state", new=AsyncMock()), \
+                 patch.object(qwen_explainer, "_persist_pending_check_state", new=AsyncMock(return_value=True)):
+                result = await qwen_explainer.handle_pending_cross_question_message(
+                    room_id, participant_id, "i have understood the concept",
+                )
+            self.assertEqual(result["action"], "understood_confirmation")
+            self.assertEqual(result["question_turn_id"], "confirmation-turn")
+            self.assertEqual(result["attempt_count"], 0)
+            self.assertTrue(result["loop_closed"])
+            self.assertNotIn(key, qwen_explainer._PENDING_CROSS_QUESTIONS)
+
+        asyncio.run(scenario())
+
+    def test_okay_understood_resolves_active_check_and_keeps_question_turn(self) -> None:
+        async def scenario() -> None:
+            room_id, participant_id = "okay-confirmation-room", "confirmation-owner"
+            qwen_explainer.store_pending_cross_question(
+                room_id, participant_id, "Explain mutex locking",
+                "A mutex serializes access.", "How does it prevent races?", "be771a88-turn",
+            )
+            key = (room_id, participant_id)
+            before = dict(qwen_explainer._PENDING_CROSS_QUESTIONS[key])
+            with patch.object(qwen_explainer, "_hydrate_pending_check_state", new=AsyncMock()), \
+                 patch.object(qwen_explainer, "_persist_pending_check_state", new=AsyncMock(return_value=True)) as persist:
+                result = await qwen_explainer.handle_pending_cross_question_message(
+                    room_id, participant_id, "okay understood",
+                )
+            self.assertEqual(result["action"], "understood_confirmation")
+            self.assertEqual(result["question_turn_id"], "be771a88-turn")
+            self.assertEqual(result["attempt_count"], before["attempt_count"])
+            self.assertEqual(result["attempts_remaining"], 0)
+            self.assertTrue(result["loop_closed"])
+            self.assertEqual(result["quiz_question_count"], 3)
+            self.assertNotIn(key, qwen_explainer._PENDING_CROSS_QUESTIONS)
+            persist.assert_awaited_once_with(room_id, participant_id)
+
+        asyncio.run(scenario())
+
+    def test_clarification_request_keeps_owner_check_and_retry_count_unchanged(self) -> None:
+        async def scenario() -> None:
+            room_id, participant_id = "clarify-room", "clarify-owner"
+            qwen_explainer.store_pending_cross_question(
+                room_id, participant_id, "Explain mutex locking",
+                "A mutex serializes access to shared state.", "How does a mutex prevent races?", "clarify-turn",
+            )
+            key = (room_id, participant_id)
+            before = dict(qwen_explainer._PENDING_CROSS_QUESTIONS[key])
+            with patch.object(qwen_explainer, "_hydrate_pending_check_state", new=AsyncMock()), \
+                 patch.object(
+                     qwen_explainer,
+                     "answer_cross_question_clarification",
+                     new=AsyncMock(return_value="A mutex lets one thread enter at a time."),
+                 ) as clarify:
+                result = await qwen_explainer.handle_pending_cross_question_message(
+                    room_id, participant_id, "Can you explain it more simply?",
+                )
+            self.assertEqual(result["action"], "clarification")
+            self.assertEqual(result["question_turn_id"], "clarify-turn")
+            self.assertEqual(result["attempt_count"], 0)
+            self.assertEqual(qwen_explainer._PENDING_CROSS_QUESTIONS[key], before)
+            clarify.assert_awaited_once()
+
+        asyncio.run(scenario())
+
+    def test_understanding_prompt_explicitly_accepts_minor_spelling_errors(self) -> None:
+        prompt = qwen_explainer._understanding_prompt(
+            {
+                "cross_question": "What does pthread synchronization protect?",
+                "course_context": "The course notes say a mutex serializes access to shared state.",
+            },
+            "sinchronisation prevents concurrent writes",
+        )
+        self.assertIn("ignore spelling mistakes", prompt.lower())
+        self.assertIn("minor typos", prompt.lower())
+        self.assertIn("technical term is misspelled", prompt.lower())
+        self.assertIn("PDF-grounded course answer", prompt)
+        self.assertIn("course notes say a mutex serializes", prompt)
+
+    def test_plain_markdown_math_is_cleaned_for_supplementary_context(self) -> None:
+        self.assertEqual(
+            qwen_explainer._clean_math_markup(r"$O_2$ and $H_{2}O$; \(x^2\)"),
+            "O₂ and H₂O; x²",
+        )
+
     def test_pending_check_persistence_serializes_sets_and_restores_them(self) -> None:
         connection = MagicMock()
         connection.__enter__.return_value = connection
@@ -272,7 +478,22 @@ class QwenExplainerTests(unittest.TestCase):
         self.assertIn("supplementary explanation beyond the uploaded PDF", prompt)
         self.assertIn("Do not invent PDF evidence", prompt)
         self.assertIn("finish with a complete sentence", prompt)
+        self.assertIn("exactly 2-3 sentences", prompt)
+        self.assertIn("exactly one short, concrete example", prompt)
+        self.assertIn("'Example:'", prompt)
+        self.assertNotIn("250", prompt)
         self.assertNotIn("participant_id", prompt)
+
+    def test_supplementary_prompt_requires_concise_takeaway_then_single_example(self) -> None:
+        prompt = qwen_explainer._prompt(
+            "Explain why a mutex prevents races.",
+            "A mutex protects shared state [lecture.pdf, p. 3].",
+            [],
+        )
+        self.assertIn("exactly 2-3 sentences", prompt)
+        self.assertIn("direct plain-language takeaway", prompt)
+        self.assertIn("exactly one short, concrete example", prompt)
+        self.assertIn("Do not add extra points, multiple examples", prompt)
 
     def test_length_terminated_explanation_uses_complete_fallback(self) -> None:
         primary = SimpleNamespace(
@@ -315,6 +536,11 @@ class QwenExplainerTests(unittest.TestCase):
         self.assertTrue(all(
             call.kwargs["max_tokens"] == 1400
             for call in factory.call_args_list
+        ))
+        self.assertTrue(all(
+            "exactly 2-3 sentences" in call.args[0]
+            and "exactly one short, concrete example" in call.args[0]
+            for call in model.ainvoke.await_args_list
         ))
         self.assertTrue(any("finish_reason=length" in message for message in logs.output))
         self.assertTrue(any("output_chars=" in message for message in logs.output))
@@ -392,7 +618,7 @@ class QwenExplainerTests(unittest.TestCase):
         self.assertTrue(should_explain)
         self.assertEqual(reason, "explicit_request")
 
-    def test_out_of_context_explicit_phrase_requires_force_flag(self) -> None:
+    def test_out_of_context_explicit_phrase_cannot_bypass_relevance_gate(self) -> None:
         answer = "I couldn't find relevant information in the uploaded course materials."
         should_explain, reason = qwen_explainer.analyze_difficulty(
             "Explain beyond the PDF: what is a semaphore?",
@@ -410,8 +636,8 @@ class QwenExplainerTests(unittest.TestCase):
             has_retrieved_context=False,
             force_explain=True,
         )
-        self.assertTrue(should_explain)
-        self.assertEqual(reason, "explicit_request")
+        self.assertFalse(should_explain)
+        self.assertIsNone(reason)
 
     def test_explicit_only_mode_skips_automatic_conceptual_trigger(self) -> None:
         should_explain, reason = qwen_explainer.analyze_difficulty(
@@ -550,12 +776,14 @@ class QwenExplainerTests(unittest.TestCase):
                     "The slides mention both terms but lack a detailed explanation of their relationship.",
                     history,
                     has_retrieved_context=True,
+                    question_turn_id="turn-a",
                 )
             )
 
         self.assertTrue(result["explanation_triggered"])
         self.assertEqual(result["trigger_reason"], "llm_judge_confusion")
         self.assertEqual(result["beyond_pdf_explanation"], "A supplementary analogy.")
+        self.assertEqual(result["question_turn_id"], "turn-a")
         factory.assert_called_once()
         self.assertEqual(factory.call_args.kwargs["model"], "qwen/qwen3.8-27b")
         self.assertEqual(factory.call_args.kwargs["groq_api_key"], "shared-groq-key")

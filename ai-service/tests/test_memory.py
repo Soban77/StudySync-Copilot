@@ -62,6 +62,27 @@ class ConversationMemoryTests(unittest.TestCase):
             [{"user": "question b", "assistant": "answer b"}],
         )
 
+    def test_participant_memory_isolated_within_the_same_room(self) -> None:
+        memory.remember_turn("shared-room", "a question", "a answer", "participant-a")
+        memory.remember_turn("shared-room", "b question", "b answer", "participant-b")
+
+        self.assertEqual(
+            asyncio.run(memory.get_recent_turns("shared-room", "participant-a")),
+            [{
+                "user": "a question",
+                "assistant": "a answer",
+                "participant_id": "participant-a",
+            }],
+        )
+        self.assertEqual(
+            asyncio.run(memory.get_recent_turns("shared-room", "participant-b")),
+            [{
+                "user": "b question",
+                "assistant": "b answer",
+                "participant_id": "participant-b",
+            }],
+        )
+
     def test_recorded_turn_refreshes_the_cache_from_postgres(self) -> None:
         memory.remember_turn("room-c", "stale question", "stale answer")
         persisted = [{"user": "saved question", "assistant": "saved answer"}]
@@ -89,8 +110,8 @@ class ConversationMemoryTests(unittest.TestCase):
 
             def fetchall(self):
                 return [
-                    ("ASSISTANT", "Grounded response", None),
-                    ("USER", "Question from participant", "participant-a"),
+                    ("ASSISTANT", "Grounded response", None, "turn-a", "RAG"),
+                    ("USER", "Question from participant", "participant-a", "turn-a", "RAG"),
                 ]
 
         connection = FakeConnection()
@@ -102,10 +123,43 @@ class ConversationMemoryTests(unittest.TestCase):
             [{
                 "user": "Question from participant",
                 "assistant": "Grounded response",
+                "question_turn_id": "turn-a",
+                "message_type": "RAG",
                 "participant_id": "participant-a",
             }],
         )
         self.assertIn('"userId"', connection.query)
+
+    def test_scoped_hydration_excludes_quiz_review_messages_from_rag_history(self) -> None:
+        class FakeConnection:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return None
+
+            def execute(self, query, parameters):
+                self.query = query
+                self.parameters = parameters
+                return self
+
+            def fetchall(self):
+                return [
+                    ("ASSISTANT", "Grounded response", "participant-a", "turn-a", "RAG"),
+                    ("USER", "Question from participant", "participant-a", "turn-a", "RAG"),
+                ]
+
+        connection = FakeConnection()
+        with patch("app.memory.connect_postgres", return_value=connection):
+            memory._load_from_postgres("shared-room", "participant-a")
+
+        self.assertEqual(
+            connection.parameters,
+            ("shared-room", "participant-a", memory.HYDRATION_MESSAGE_LIMIT),
+        )
+        self.assertIn('AND "userId" = %s', connection.query)
+        self.assertIn("message_type::text = 'RAG'", connection.query)
+        self.assertNotIn("'QUIZ'", connection.query)
 
     def test_empty_primary_rewrite_retries_fallback_model(self) -> None:
         primary = SimpleNamespace(

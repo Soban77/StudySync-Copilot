@@ -1,8 +1,11 @@
+# Python 3.11 provides Windows wheels for the pinned Chroma 0.5 hnswlib dependency.
 fastapi==0.115.6
 uvicorn[standard]==0.34.0
 python-multipart==0.0.20
 langchain==0.3.14
 langchain-chroma==0.2.0
+chromadb==0.5.23
+chroma-hnswlib==0.7.6
 langchain-community==0.3.14
 langchain-text-splitters==0.3.5
 langchain-google-genai==2.0.8
@@ -10,3 +13,5 @@ langchain-groq==0.2.4
 pypdf==5.1.0
 python-dotenv==1.0.1
 psycopg[binary]==3.2.3
+httpx==0.28.1
+pytest==8.3.4

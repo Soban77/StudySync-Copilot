@@ -1,143 +1,123 @@
-# AI-Powered Smart Study & Lecture Copilot
+# StudySpace
 
-A collaborative study platform that helps learners work through lecture materials together. It combines persistent multi-user study rooms and live chat with retrieval-augmented generation (RAG), so AI answers can use uploaded course documents and cite their sources.
+StudySpace is a collaborative study app for rooms, course documents, and AI-supported learning. It combines live room chat with document-grounded answers, supplementary explanations, participant-specific understanding checks, and opt-in quizzes.
 
-## Features
+## Architecture
 
-- Multi-user study rooms with live Socket.IO messaging and Redis-backed presence.
-- Room administrators can invite existing users by email; invitations appear as real-time in-app notifications.
-- Distinguishes regular chat, AI prompts, and document-grounded RAG responses.
-- Upload and search PDF, TXT, and Markdown lecture materials; AI answers include document and page citations.
-- Markdown rendering for study content and AI responses.
-- JWT authentication and PostgreSQL persistence through Prisma.
+- **Client (`client/`)** — React, TypeScript, and Vite. It renders room chat, course files, answer citations, understanding-check attribution, and quiz controls.
+- **Application server (`server/`)** — Node.js, Express, TypeScript, Prisma, PostgreSQL, Redis, and Socket.IO. It handles authentication, room membership, message persistence, uploads, quiz sessions, and relays AI-service events.
+- **AI service (`ai-service/`)** — Python 3.11, FastAPI, LangChain, Chroma, Gemini embeddings, and Groq models. It indexes uploaded documents, retrieves course passages, generates answers and explanations, and manages understanding-check state.
+- **Persistence** — PostgreSQL stores users, rooms, messages and metadata, documents, understanding-check state, and quiz sessions/reviews. Chroma stores document vectors separately under `ai-service/chroma_data/` by default. Redis is used for API rate limiting and room presence. PostgreSQL and Redis run as separate local Docker Compose services.
 
-## Tech stack
+## Learning and retrieval features
 
-- **API:** Node.js, Express, TypeScript, Socket.IO, Redis
-- **AI service:** Python, FastAPI, LangChain, Chroma, Google Gemini embeddings, and Groq (`openai/gpt-oss-120b`)
-- **Data:** PostgreSQL and Prisma
-- **Web client:** React, TypeScript, Vite, Tailwind CSS
+- Hybrid retrieval combines dense vector and BM25 lexical rankings with reciprocal-rank fusion (70% dense, 30% BM25). Relevance gates stop unrelated questions from receiving course-grounded explanations or understanding checks.
+- Retrieved document metadata is used to create deterministic, deduplicated page and section anchors. The client displays these anchors and they persist in message metadata.
+- Supplementary explanations use a concise-first format: a brief takeaway followed by a concrete example. They remain separate from the PDF-grounded answer.
+- Understanding checks carry a `questionTurnId` and are isolated by participant. Peer answers can receive feedback without mutating the check owner’s pending state or retries.
+- Follow-up quizzes offer one to three questions. Quiz generation uses a bounded Groq output-token budget and retries once with a smaller budget after a rate limit. Whole-document quizzes use indexed document coverage and can also be requested directly.
+- Upload and answer-stream failures have compensation paths: failed document metadata writes trigger best-effort Chroma vector deletion, and interrupted answer streams remove unanswered user turns without recording them as AI conversation memory.
 
 ## Requirements
 
 - Node.js 20 or newer and npm
-- Python 3.11 or newer
-- Docker with Docker Compose, or separately running PostgreSQL 15+ and Redis 7+
-- A Gemini API key (document embeddings) and a Groq API key (AI answers)
+- Python 3.11 (the pinned Chroma 0.5 Windows dependency stack includes a prebuilt `chroma-hnswlib` wheel for this version; see `ai-service/.python-version`)
+- Docker with Docker Compose, or PostgreSQL 15+ and Redis 7+ running separately
+- Gemini and Groq API keys
 
 ## Local setup
 
-1. Clone the repository and enter the project directory:
+Run commands from the repository root unless a step says otherwise.
 
-   ```sh
-   git clone <repository-url>
-   cd AI-Powered_Smart_Study_And_Lecture_Copliot
-   ```
-
-2. Install the JavaScript workspace dependencies:
+1. Install the JavaScript workspace packages and start PostgreSQL and Redis:
 
    ```sh
    npm ci
-   ```
-
-3. Start the local PostgreSQL and Redis services:
-
-   ```sh
    docker compose up -d postgres redis
    ```
 
-   The compose configuration creates a local `study_copilot` database and Redis instance on the default development ports.
-
-4. Create the API environment file. The API reads its configuration from `server/.env`:
+2. Create local environment files from the templates and fill in secrets:
 
    **PowerShell**
 
    ```powershell
    Copy-Item .env.example server/.env
-   ```
-
-   **macOS/Linux**
-
-   ```sh
-   cp .env.example server/.env
-   ```
-
-   Edit `server/.env` and set a unique `JWT_SECRET` and a private `AI_SERVICE_API_KEY`. The example's database and Redis URLs match the included local compose services.
-
-5. Create the AI service environment file:
-
-   **PowerShell**
-
-   ```powershell
    Copy-Item ai-service/.env.example ai-service/.env
    ```
 
    **macOS/Linux**
 
    ```sh
+   cp .env.example server/.env
    cp ai-service/.env.example ai-service/.env
    ```
 
-   Set `GEMINI_API_KEY` and `GROQ_API_KEY`. Set `DATABASE_URL` to a valid PostgreSQL URL, matching `server/.env`; the AI service reads room `PROMPT`/`RAG` messages to hydrate its bounded conversation-memory cache and fails at startup if the URL is missing or malformed. `RAG_MAX_DISTANCE` defaults to `0.70`; page-aware retrieval keeps between `RAG_MIN_CHUNKS` (default `1`) and `RAG_MAX_CHUNKS` (default `5`) chunks, favoring distinct evidence pages while pruning near-duplicates and distant distractors. `RAG_MAX_RELATIVE_L2_MARGIN` defaults to `0.095` and caps the allowed squared-L2 spread for ordinary secondary chunks; strongly supported secondary pages in multi-hop queries may use the wider lexical-evidence rule. The optional Qwen explainer uses the existing `GROQ_API_KEY` and Groq endpoint by default, with model `qwen/qwen3.8-27b`; set `QWEN_API_KEY` or `QWEN_BASE_URL` only to override them. `QWEN_EXPLANATION_ENABLED` defaults to `true`, `QWEN_TRIGGER_MODE` to `auto_or_explicit`, and `QWEN_EXPLAINER_TIMEOUT_SECONDS` to `45`. The lightweight difficulty judge also reuses Groq credentials and defaults to `llama-3.1-8b-instant` with a 5-second timeout; it only checks ambiguous follow-ups with retrieved context. No-context abstentions skip automatic explanations, while confusion/detail requests on partially covered topics can trigger one. When a supplementary explanation is generated, the service may add a conceptual check question and assess the participant's reply; pending checks expire after 15 minutes or two related turns and are cleared when the participant changes topics. Explanations and assessment feedback remain separate from the PDF-grounded answer.
-   Set `AI_SERVICE_API_KEY` to exactly the same private value used in `server/.env`; it must be at least 16 characters long.
+   Set a private `JWT_SECRET` and `AI_SERVICE_API_KEY` in `server/.env`. Set the same `AI_SERVICE_API_KEY`, plus `GEMINI_API_KEY` and `GROQ_API_KEY`, in `ai-service/.env`. Keep the database URL consistent between both files. The example URLs target the included local PostgreSQL and Redis services.
 
-6. Prepare Prisma and the local database:
+3. Generate the Prisma client and create/update the development schema:
 
    ```sh
    npm run db:generate
    npm run db:push
    ```
 
-7. Start the AI service in a separate terminal:
-
-   ```sh
-   cd ai-service
-   python -m venv .venv
-   ```
-
-   Activate the virtual environment and install its dependencies:
+4. Create the AI-service environment, install binary wheels, and start FastAPI. Python 3.11 is required for the pinned Chroma Windows wheels; this avoids building `chroma-hnswlib` from source.
 
    **PowerShell**
 
    ```powershell
+   cd ai-service
+   py -3.11 -m venv .venv
    .\.venv\Scripts\Activate.ps1
-   pip install -r requirements.txt
+   python -m pip install --only-binary=:all: -r requirements.txt
+   uvicorn app.main:app --reload --port 8000
    ```
 
    **macOS/Linux**
 
    ```sh
+   cd ai-service
+   python3.11 -m venv .venv
    source .venv/bin/activate
-   pip install -r requirements.txt
-   ```
-
-   Then, from `ai-service/`, start FastAPI:
-
-   ```sh
+   python -m pip install --only-binary=:all: -r requirements.txt
    uvicorn app.main:app --reload --port 8000
    ```
 
-8. Start the API and web client from the repository root in another terminal:
+   Chroma’s local vector data is stored separately from PostgreSQL in `ai-service/chroma_data/` unless `CHROMA_DIRECTORY` is overridden. PostgreSQL stores document metadata and uploaded content.
+
+5. In another terminal at the repository root, start the API and client together:
 
    ```sh
    npm run dev
    ```
 
-   The client is served by Vite (by default on port 5173), and the API listens on port 4000.
+   The API defaults to port 4000 and Vite to port 5173. Alternatively, start them separately with `npm run dev -w server` and `npm run dev -w client`.
 
-## Environment variables
+## Tests and typechecks
 
-- The root `.env.example` is the template for `server/.env`.
-- `ai-service/.env.example` is the template for `ai-service/.env`.
-- The client defaults to `http://localhost:4000` for its API and socket connection. If overriding these values, use `client/.env.local` with `VITE_API_URL` and `VITE_SOCKET_URL`.
-- Never commit real `.env` files or API keys. The `.gitignore` excludes environment files while allowing `.env.example` templates.
+```powershell
+ai-service\.venv\Scripts\python.exe -m pytest ai-service
+npm test -w server
+npm run typecheck -w server
+npm run typecheck -w client
+```
 
-## Prisma migrations
+On Windows, if the checkout path is long enough to trigger an ONNX Runtime DLL path error, run the AI tests from a temporary short drive mapping:
 
-The checked-in files under `server/prisma/migrations/` are schema history and should remain version-controlled. `npm run db:push` synchronizes a development database directly with the Prisma schema; use `npm run db:deploy` to apply checked-in migrations in a deployment environment.
+```powershell
+subst S: (Get-Location).Path
+Push-Location S:\ai-service
+.\.venv\Scripts\python.exe -m pytest -q
+Pop-Location
+subst S: /d
+```
 
-## Project structure
+The client currently provides a typecheck/build script rather than a separate test script. The root `.gitignore` excludes local environment files, virtual environments, dependencies, Chroma data, uploaded files, databases, build output, caches, and common OS/editor files while allowing `.env.example` templates.
 
-- `client/` — React web client.
-- `server/` — Express API, authentication, Prisma schema, and Socket.IO/Redis integration.
-- `ai-service/` — FastAPI document ingestion and cited RAG answer generation.
+## Environment templates
+
+- `.env.example` configures the server.
+- `ai-service/.env.example` configures the AI service and its model/retrieval options.
+- The client defaults to `http://localhost:4000`; use `client/.env.local` to override `VITE_API_URL` or `VITE_SOCKET_URL`.
+
+Never commit real `.env` files, API keys, local databases, or generated vector data.

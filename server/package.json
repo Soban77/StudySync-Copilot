@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "node ../node_modules/tsx/dist/cli.mjs watch src/index.ts",
     "build": "node ../node_modules/typescript/bin/tsc -p tsconfig.json",
+    "test": "node --import tsx --test tests/auth.test.ts tests/quiz-generation.test.ts tests/quiz-grading.test.ts tests/quiz-workflow.test.ts tests/peer-check.test.ts tests/message-metadata.test.ts tests/document-ingestion.test.ts",
     "start": "node dist/index.js",
     "typecheck": "node ../node_modules/typescript/bin/tsc --noEmit -p tsconfig.json",
     "db:generate": "node ../node_modules/prisma/build/index.js generate",

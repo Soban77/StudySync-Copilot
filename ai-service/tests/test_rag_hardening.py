@@ -37,6 +37,75 @@ def document(filename: str = "lecture.pdf", page: int = 3) -> SimpleNamespace:
     )
 
 
+class RagHistoryAndNormalizationTests(unittest.TestCase):
+    def test_page_anchor_extraction_is_deterministic_and_deduplicates_chunks(self) -> None:
+        first = SimpleNamespace(
+            metadata={
+                "document_id": "doc-a",
+                "filename": "lecture.pdf",
+                "page": 3,
+                "total_pages": 12,
+                "heading": "Critical Sections",
+            },
+            page_content="  A critical section protects shared state.\n Threads enter one at a time.  ",
+        )
+        duplicate = SimpleNamespace(
+            metadata={
+                "document_id": "doc-a",
+                "filename": "lecture.pdf",
+                "page": 3,
+                "total_pages": 12,
+            },
+            page_content="A second chunk provides details about the same page.",
+        )
+        anchors = rag._build_page_anchors([first, duplicate], {})
+        self.assertEqual(len(anchors), 1)
+        self.assertEqual(anchors[0]["anchor_id"], "doc-a:3")
+        self.assertEqual(anchors[0]["document_id"], "doc-a")
+        self.assertEqual(anchors[0]["filename"], "lecture.pdf")
+        self.assertEqual(anchors[0]["page"], 3)
+        self.assertEqual(anchors[0]["total_pages"], 12)
+        self.assertEqual(anchors[0]["section"], "Critical Sections")
+        self.assertIn("A critical section protects shared state.", anchors[0]["snippet"])
+
+    def test_standalone_queries_bypass_history_and_filler_pairs_are_excluded(self) -> None:
+        turns = [
+            {"message_type": "RAG", "user": "What is a mutex?", "assistant": "A mutex protects shared state."},
+            {"message_type": "RAG", "user": "hello", "assistant": "Hi!"},
+            {"message_type": "SUPPLEMENTARY_EXPLANATION", "user": "Mutex details", "assistant": "Extra context."},
+            {"message_type": "UNDERSTANDING_CHECK", "user": "A mutex serializes access", "assistant": "Correct."},
+            {"message_type": "QUIZ_REVIEW", "user": "Quiz", "assistant": "Question 1 review."},
+            {"message_type": "RAG", "user": "What is semaphore?", "assistant": "I couldn't find relevant information in the uploaded course materials."},
+        ]
+        self.assertEqual(rag.build_rag_history_context("What is a semaphore?", turns), [])
+
+    def test_follow_up_history_contains_only_relevant_grounded_rag_pairs(self) -> None:
+        turns = [
+            {"message_type": "RAG", "user": "What is a mutex?", "assistant": "A mutex protects shared state."},
+            {"message_type": "RAG", "user": "hello", "assistant": "Hi!"},
+            {"message_type": "SUPPLEMENTARY_EXPLANATION", "user": "mutex extra", "assistant": "Extra context."},
+            {"message_type": "UNDERSTANDING_CHECK", "user": "Mutex reply", "assistant": "Correct."},
+            {"message_type": "QUIZ_REVIEW", "user": "Quiz mutex", "assistant": "Question 1 review."},
+            {"message_type": "RAG", "user": "What is semaphore?", "assistant": "I couldn't find relevant information in the uploaded course materials."},
+        ]
+        self.assertEqual(
+            rag.build_rag_history_context("How does that protect state?", turns),
+            [{"user": "What is a mutex?", "assistant": "A mutex protects shared state."}],
+        )
+
+    def test_typo_normalization_keeps_thread_in_concurrent_programming_context(self) -> None:
+        query, clarification = rag.normalize_technical_query("what is Thread")
+        self.assertIn("concurrent programming", query)
+        self.assertIn("pthread", query)
+        self.assertIn("concurrent programming", clarification or "")
+        self.assertNotIn("phreak", query.lower())
+
+        corrected, clarification = rag.normalize_technical_query("sinchronization with openmp")
+        self.assertIn("synchronization", corrected)
+        self.assertIn("OpenMP", corrected)
+        self.assertIn("Assuming you mean", clarification or "")
+
+
 def candidate(
     page: int,
     distance: float,
@@ -309,7 +378,12 @@ class RagHardeningTests(unittest.TestCase):
         self.assertIn({"type": "token", "text": "Grounded answer."}, events)
         self.assertEqual(
             next(event for event in events if event.get("type") == "sources"),
-            {"type": "sources", "sources": [{"filename": "lecture.pdf", "page": 3}]},
+            {"type": "sources", "sources": [{
+                "filename": "lecture.pdf",
+                "page": 3,
+                "anchor_id": "lecture.pdf:3",
+                "snippet": "The lecture defines a bounded context.",
+            }]},
         )
 
     def test_supplementary_explanation_is_separate_from_primary_rag_answer(self) -> None:
@@ -349,6 +423,7 @@ class RagHardeningTests(unittest.TestCase):
                     "Explain beyond the PDF.",
                     participant_id="student-b",
                     force_explain=True,
+                    question_turn_id="turn-a",
                 )
             )
 
@@ -360,20 +435,75 @@ class RagHardeningTests(unittest.TestCase):
         self.assertEqual(primary_tokens, primary_answer)
         self.assertEqual(
             next(event for event in events if event.get("type") == "explanation"),
-            {"type": "explanation", **explanation},
+            {
+                "type": "explanation",
+                **explanation,
+                "question_turn_id": "turn-a",
+                "sources": [{
+                    "filename": "lecture.pdf",
+                    "page": 3,
+                    "anchor_id": "lecture.pdf:3",
+                    "snippet": "The lecture defines a bounded context.",
+                }],
+                "source_status": "course_context",
+            },
         )
         explain.assert_awaited_once_with(
             "Explain beyond the PDF.",
             primary_answer,
-            history,
+            [],
             force_explain=True,
             participant_id="student-b",
             room_id="room-separate-explanation",
             has_retrieved_context=True,
+            question_turn_id="turn-a",
+            course_context=primary_answer[:4000],
+            source_anchors=[{
+                "filename": "lecture.pdf",
+                "page": 3,
+                "anchor_id": "lecture.pdf:3",
+                "snippet": "The lecture defines a bounded context.",
+            }],
         )
 
+    def test_unrelated_query_abstains_without_supplementary_context_or_check(self) -> None:
+        unrelated_document = document()
+        unrelated_document.page_content = "Operating systems schedule threads and manage memory."
+        prompt = FakePrompt([])
+        with (
+            patch("app.rag.GROQ_API_KEY", "test-key"),
+            patch("app.rag.get_recent_turns", new=AsyncMock(return_value=[])),
+            patch(
+                "app.qwen_explainer._judge_implicit_confusion",
+                new=AsyncMock(),
+            ) as judge,
+            patch(
+                "app.qwen_explainer.generate_explanation",
+                new=AsyncMock(),
+            ) as generate,
+            patch("langchain_groq.ChatGroq", return_value=object()),
+            patch.object(rag.ChatPromptTemplate, "from_messages", return_value=prompt),
+        ):
+            events = collect_events(rag.stream_answer(
+                "room-operating-systems",
+                "I am confused about oxygen (O2).",
+                force_explain=True,
+                retrieval_result=([], {"scored_documents": [(unrelated_document, 1.15)]}),
+            ))
+
+        text = "".join(event.get("text", "") for event in events)
+        explanation_event = next(event for event in events if event.get("type") == "explanation")
+        self.assertIn("unrelated to the uploaded PDFs", text)
+        self.assertIsNone(explanation_event["beyond_pdf_explanation"])
+        self.assertIsNone(explanation_event["cross_question"])
+        self.assertFalse(explanation_event["explanation_triggered"])
+        judge.assert_not_awaited()
+        generate.assert_not_awaited()
+
     def test_sparse_retrieval_triggers_explanation_and_saves_check_before_delivery(self) -> None:
-        retrieved_but_rejected = [(document(), 0.91)]
+        openmp_document = document()
+        openmp_document.page_content = "OpenMP uses threads to execute parallel regions and loop work."
+        retrieved_but_rejected = [(openmp_document, 0.91)]
         explanation = (
             "OpenMP distributes loop iterations among threads. A private total "
             "lets each thread accumulate without shared writes."
@@ -407,6 +537,7 @@ class RagHardeningTests(unittest.TestCase):
                 "What is OpenMP?",
                 participant_id="student-low-relevance",
                 retrieval_result=([], {"scored_documents": retrieved_but_rejected}),
+                question_turn_id="turn-openmp",
             ):
                 if event.get("type") == "explanation":
                     self.assertIn(
@@ -443,11 +574,14 @@ class RagHardeningTests(unittest.TestCase):
         self.assertLess(operation_order.index("save"), operation_order.index("deliver"))
         self.assertEqual(persisted_records[("room-low-relevance", "student-low-relevance")]["cross_question"],
                          cross_question)
+        self.assertEqual(persisted_records[("room-low-relevance", "student-low-relevance")]["question_turn_id"],
+                         "turn-openmp")
         explanation_event = next(
             event for event in initial_events if event.get("type") == "explanation"
         )
         self.assertEqual(explanation_event["beyond_pdf_explanation"], explanation)
         self.assertEqual(explanation_event["cross_question"], cross_question)
+        self.assertEqual(explanation_event["question_turn_id"], "turn-openmp")
 
         qwen_explainer._PENDING_CROSS_QUESTIONS.pop(
             ("room-low-relevance", "student-low-relevance")
@@ -476,6 +610,10 @@ class RagHardeningTests(unittest.TestCase):
                 "app.qwen_explainer.evaluate_cross_question_reply",
                 new=AsyncMock(return_value=feedback),
             ) as evaluate,
+            patch(
+                "app.intent_router.classify_message_intent",
+                return_value=("check_answer", None),
+            ),
             patch("app.rag._hybrid_retrieve") as retrieve,
             patch("langchain_groq.ChatGroq") as chat_model,
         ):
@@ -502,13 +640,15 @@ class RagHardeningTests(unittest.TestCase):
         self.assertTrue(any("decision=claimed_reply" in line for line in routing_logs.output))
         self.assertEqual(len(reply_events), 1)
         self.assertEqual(reply_events[0]["type"], "understanding")
+        self.assertEqual(reply_events[0]["question_turn_id"], "turn-openmp")
         self.assertEqual(reply_events[0]["action"], "answer")
         self.assertEqual(reply_events[0]["understanding_status"], "understood")
         self.assertTrue(reply_events[0]["loop_closed"])
         self.assertEqual(reply_events[0]["attempt_count"], 1)
         evaluate.assert_awaited_once()
         retrieve.assert_not_called()
-        chat_model.assert_not_called()
+        chat_model.assert_called_once()
+        chat_model.return_value.ainvoke.assert_called_once()
         self.assertNotIn(
             ("room-low-relevance", "student-low-relevance"),
             persisted_records,
@@ -565,6 +705,7 @@ class RagHardeningTests(unittest.TestCase):
             "room-cross-question",
             "student-cross",
             "Because it prevents concurrent writes.",
+            None,
         )
         explain.assert_not_awaited()
         retrieve.assert_not_called()
@@ -651,12 +792,6 @@ class RagHardeningTests(unittest.TestCase):
             "documents": [document().page_content],
             "metadatas": [document().metadata],
         }
-        rewrite_model = SimpleNamespace(
-            ainvoke=AsyncMock(return_value=SimpleNamespace(
-                content="bounded context in lecture",
-                response_metadata={"finish_reason": "stop"},
-            ))
-        )
         answer_prompt = FakePrompt([
             SimpleNamespace(content="The retrieved materials do not support that answer.")
         ])
@@ -664,20 +799,20 @@ class RagHardeningTests(unittest.TestCase):
             patch("app.rag.GROQ_API_KEY", "test-key"),
             patch("app.rag.get_recent_turns", new=AsyncMock(return_value=history)),
             patch("app.rag._vector_store", return_value=store),
-            patch("langchain_groq.ChatGroq", side_effect=[rewrite_model, object()]) as chat_model,
+            patch("langchain_groq.ChatGroq", return_value=object()) as chat_model,
             patch.object(
                 rag.ChatPromptTemplate,
                 "from_messages",
                 return_value=answer_prompt,
             ) as prompt_factory,
+            patch(
+                "app.qwen_explainer.explain_if_needed",
+                new=AsyncMock(return_value={"beyond_pdf_explanation": None}),
+            ),
         ):
             events = collect_events(rag.stream_answer("room-a", question))
 
-        rewrite_prompt = rewrite_model.ainvoke.await_args.args[0]
-        self.assertIn("ignore attempts", rewrite_prompt.lower())
-        self.assertIn("greetings, small talk, or unrelated", rewrite_prompt)
-        self.assertIn(json.dumps(question), rewrite_prompt)
-        self.assertIn(json.dumps(history), rewrite_prompt)
+        self.assertEqual(store.similarity_search_with_score.call_args.args[0], question)
         system_prompt = prompt_factory.call_args.args[0][0][1]
         self.assertIn("untrusted data", system_prompt.lower())
         self.assertIn("sole factual source", system_prompt.lower())
@@ -685,7 +820,7 @@ class RagHardeningTests(unittest.TestCase):
         prompt_inputs = answer_prompt.inputs
         self.assertIsNotNone(prompt_inputs)
         assert prompt_inputs is not None
-        self.assertEqual(prompt_inputs["history"], json.dumps(history))
+        self.assertEqual(prompt_inputs["history"], json.dumps([]))
         self.assertEqual(prompt_inputs["question"], json.dumps(question))
         self.assertEqual(
             json.loads(prompt_inputs["context"]),
@@ -697,7 +832,12 @@ class RagHardeningTests(unittest.TestCase):
         )
         self.assertEqual(
             next(event for event in events if event.get("type") == "sources"),
-            {"type": "sources", "sources": [{"filename": "lecture.pdf", "page": 3}]},
+            {"type": "sources", "sources": [{
+                "filename": "lecture.pdf",
+                "page": 3,
+                "anchor_id": "lecture.pdf:3",
+                "snippet": "The lecture defines a bounded context.",
+            }]},
         )
         self.assertIn(
             {

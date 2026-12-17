@@ -21,6 +21,23 @@ enum MessageType {
   CHAT
   PROMPT
   RAG
+  QUIZ
+  SUPPLEMENTARY_EXPLANATION
+  UNDERSTANDING_CHECK
+  QUIZ_REVIEW
+}
+
+enum QuizMode {
+  FOLLOWUP
+  GENERAL
+}
+
+enum QuizAttemptStatus {
+  OFFERED
+  IN_PROGRESS
+  COMPLETED
+  EXITED_EARLY
+  DECLINED
 }
 
 enum InviteStatus {
@@ -39,6 +56,8 @@ model User {
   documents    Document[]   @relation("DocumentUploader")
   receivedInvites RoomInvite[] @relation("Invitee")
   sentInvites     RoomInvite[] @relation("Inviter")
+  quizAttempts    QuizAttempt[]
+  quizCoverage    QuizCoverage[]
 }
 
 model Room {
@@ -51,6 +70,8 @@ model Room {
   messages    Message[]
   documents   Document[]
   invites     RoomInvite[]
+  quizAttempts QuizAttempt[]
+  quizCoverage QuizCoverage[]
 }
 
 model Membership {
@@ -67,17 +88,64 @@ model Membership {
 }
 
 model Message {
-  id        String   @id @default(cuid())
-  content   String
-  createdAt DateTime @default(now())
-  role        MessageRole @default(USER)
-  messageType MessageType @default(CHAT) @map("message_type")
-  userId      String?
-  roomId      String
-  user        User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
-  room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  id             String      @id @default(cuid())
+  content        String
+  createdAt      DateTime    @default(now())
+  role           MessageRole @default(USER)
+  messageType    MessageType @default(CHAT) @map("message_type")
+  userId         String?
+  roomId         String
+  questionTurnId String?
+  metadata       Json?
+  user           User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  room           Room        @relation(fields: [roomId], references: [id], onDelete: Cascade)
 
   @@index([roomId, createdAt])
+  @@index([roomId, userId, messageType, createdAt])
+  @@index([roomId, questionTurnId, createdAt])
+}
+
+model QuizAttempt {
+  attemptId      String            @id
+  quizId         String
+  roomId         String
+  questionTurnId String?
+  participantId  String
+  mode           QuizMode
+  difficulty     String?
+  status         QuizAttemptStatus @default(OFFERED)
+  attemptedCount Int               @default(0)
+  totalQuestions Int
+  correctCount   Int               @default(0)
+  scorePct       Float?
+  questions      Json
+  answers        Json              @default("[]")
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  room           Room              @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  participant    User              @relation(fields: [participantId], references: [id], onDelete: Cascade)
+
+  @@unique([attemptId, quizId, roomId, participantId])
+  @@index([participantId, roomId, createdAt])
+  @@index([roomId, questionTurnId, status])
+  @@map("quiz_attempts")
+}
+
+model QuizCoverage {
+  id            String   @id @default(cuid())
+  roomId        String
+  participantId String
+  documentId    String
+  coveredPages  Json     @default("[]")
+  totalPages    Int
+  offeredAt     DateTime?
+  updatedAt     DateTime @updatedAt
+  room          Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  participant   User     @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  document      Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, participantId, documentId])
+  @@index([roomId, participantId])
 }
 
 model Document {
@@ -90,6 +158,7 @@ model Document {
   uploadedBy String
   room       Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
   uploader   User     @relation("DocumentUploader", fields: [uploadedBy], references: [id], onDelete: Restrict)
+  quizCoverage QuizCoverage[]
 
   @@index([roomId])
 }

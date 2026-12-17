@@ -9,6 +9,7 @@ import { HttpError } from "../middleware/errors";
 import { requireAuth } from "../middleware/auth";
 import { requireMembership } from "../services/rooms";
 import { emitRoomEvent } from "../services/room-events";
+import { persistIngestedDocument } from "../services/document-ingestion";
 
 export const documentsRouter = Router({ mergeParams: true });
 const upload = multer({
@@ -47,16 +48,34 @@ documentsRouter.post("/:roomId/documents", requireAuth, upload.single("file"), a
       const detail = await response.text();
       throw new HttpError(response.status, detail || "Document ingestion failed");
     }
-    const document = await prisma.document.create({
-      data: {
-        id: documentId,
-        roomId: req.params.roomId,
-        filename,
-        mimeType,
-        content: Uint8Array.from(req.file.buffer),
-        uploadedBy: req.user!.id,
+    const document = await persistIngestedDocument({
+      roomId: req.params.roomId,
+      documentId,
+      persist: () => prisma.document.create({
+        data: {
+          id: documentId,
+          roomId: req.params.roomId,
+          filename,
+          mimeType,
+          content: Uint8Array.from(req.file!.buffer),
+          uploadedBy: req.user!.id,
+        },
+        select: { id: true, filename: true, mimeType: true, createdAt: true },
+      }),
+      deleteVectors: async (roomId, orphanDocumentId) => {
+        const cleanup = await fetch(`${config.AI_SERVICE_URL}/delete-document`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-service-key": config.AI_SERVICE_API_KEY,
+          },
+          body: JSON.stringify({ room_id: roomId, document_id: orphanDocumentId }),
+        });
+        if (!cleanup.ok) {
+          const detail = await cleanup.text();
+          throw new Error(`AI-service cleanup failed (${cleanup.status}): ${detail || cleanup.statusText}`);
+        }
       },
-      select: { id: true, filename: true, mimeType: true, createdAt: true },
     });
     emitRoomEvent(req.params.roomId, "document-added", document);
     res.status(201).json(document);

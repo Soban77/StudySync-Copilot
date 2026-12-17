@@ -30,6 +30,8 @@ out/
 
 # Python environments, caches, and build artifacts
 .venv/
+.uv-cache/
+.uv-python/
 venv/
 env/
 ENV/
@@ -56,7 +58,11 @@ htmlcov/
 
 # Local application data
 chroma_data/
+chroma_db/
+chroma-data/
 uploads/
+uploaded_files/
+uploaded_pdfs/
 *.db
 *.db-*
 *.sqlite

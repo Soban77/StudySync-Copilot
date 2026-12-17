@@ -9,10 +9,11 @@ import { config } from "../config";
 import { prisma } from "../db";
 import { redis } from "../redis";
 import { emitUserEvent } from "../services/room-events";
-import { requireMembership } from "../services/rooms";
+import { persistOwnerCheckIntentResult, persistPeerCheckEvaluation, recentRoomMessagesForCheck, requireMembership } from "../services/rooms";
 import { messageTypeSchema } from "../schemas/message";
+import { publishQuizOffer } from "../services/quizzes";
 
-const claimsSchema = z.object({ sub: z.string(), email: z.string().email() });
+const claimsSchema = z.object({ sub: z.string().min(1), email: z.string().email() });
 const roomEventSchema = z.object({ roomId: z.string().min(1).max(128) });
 const messageSchema = z.object({
   roomId: z.string().min(1).max(128),
@@ -35,17 +36,32 @@ export async function createSocketServer(server: HttpServer): Promise<Server> {
   io.adapter(createAdapter(pubClient, subClient));
 
   io.use((socket, next) => {
+    const token = socket.handshake.auth.token;
+    if (typeof token !== "string" || !token.trim()) {
+      const error = new Error("Authentication required.") as Error & {
+        data: { code: string };
+      };
+      error.data = { code: "AUTHENTICATION_REQUIRED" };
+      next(error);
+      return;
+    }
+
     try {
-      const token = socket.handshake.auth.token;
-      if (typeof token !== "string") throw new Error("Missing token");
       const claims = claimsSchema.parse(jwt.verify(token, config.JWT_SECRET));
       socket.userId = claims.sub;
       socket.data.userId = claims.sub;
       socket.data.email = claims.email;
       socket.data.rooms = [];
       next();
-    } catch {
-      next(new Error("Unauthorized"));
+    } catch (authError) {
+      const expired = authError instanceof jwt.TokenExpiredError;
+      const error = new Error(
+        expired
+          ? "Session expired. Please sign in again."
+          : "Invalid session. Please sign in again.",
+      ) as Error & { data: { code: string } };
+      error.data = { code: expired ? "SESSION_EXPIRED" : "INVALID_TOKEN" };
+      next(error);
     }
   });
 
@@ -192,6 +208,7 @@ async function evaluateCrossQuestionReply(
         room_id: roomId,
         participant_id: participantId,
         reply,
+        recent_room_messages: await recentRoomMessagesForCheck(roomId),
       }),
     });
     if (!response.ok) {
@@ -204,12 +221,14 @@ async function evaluateCrossQuestionReply(
     }
 
     const result = await response.json() as {
-      action?: "none" | "answer" | "clarification" | "skipped" | "in_progress" | "persistence_error";
+      action?: "none" | "answer" | "clarification" | "skipped" | "in_progress" | "persistence_error" | "peer_answer" | "understood_confirmation" | "quiz_request";
       handled?: boolean;
       evaluated: boolean;
       understanding_status?: "understood" | "partial_or_misconception" | "unsure";
       understanding_feedback?: string;
       follow_up_nudge?: string | null;
+      quiz_offer?: unknown;
+      quiz_offer_error?: string;
       cross_question?: string;
       private_answer?: string;
       attempt_count?: number;
@@ -218,6 +237,33 @@ async function evaluateCrossQuestionReply(
       last_gap_summary?: string | null;
     };
     if (!result.handled || result.action === "none") return "none";
+    if (result.action === "peer_answer") {
+      await persistPeerCheckEvaluation({
+        roomId,
+        respondentId: participantId,
+        reply,
+        result: result as Record<string, unknown>,
+      });
+      return "handled";
+    }
+    if (result.action === "understood_confirmation" || result.action === "quiz_request") {
+      await persistOwnerCheckIntentResult({ roomId, participantId, reply, result });
+    }
+    const generatedQuiz = result.quiz_offer;
+    delete result.quiz_offer;
+    if (result.action && ["answer", "understood_confirmation", "quiz_request"].includes(result.action) && generatedQuiz) {
+      try {
+        result.quiz_offer = await publishQuizOffer(
+          roomId,
+          participantId,
+          generatedQuiz,
+          "followup",
+        );
+      } catch (error) {
+        console.error("Could not save follow-up quiz offer:", error);
+        result.quiz_offer_error = "Your answer was evaluated, but the quick quiz could not be saved.";
+      }
+    }
     const event = {
       ...result,
       requestId: randomUUID(),
@@ -226,7 +272,7 @@ async function evaluateCrossQuestionReply(
     };
     if (result.action === "clarification") {
       emitUserEvent(participantId, "cross-question-clarification", event);
-    } else if (result.action === "answer") {
+    } else if (result.action === "answer" || result.action === "understood_confirmation") {
       emitUserEvent(participantId, "understanding-feedback", event);
     } else {
       emitUserEvent(participantId, "cross-question-state", event);

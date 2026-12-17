@@ -7,6 +7,7 @@ import { aiRouter } from "./routes/ai";
 import { documentsRouter } from "./routes/documents";
 import { usersRouter } from "./routes/users";
 import { invitesRouter } from "./routes/invites";
+import { quizzesRouter } from "./routes/quizzes";
 import { errorHandler, notFound } from "./middleware/errors";
 
 export const app = express();
@@ -18,6 +19,7 @@ app.use("/api/users", usersRouter);
 app.use("/api/invites", invitesRouter);
 app.use("/api/rooms", roomsRouter);
 app.use("/api/ai", aiRouter);
+app.use("/api/quizzes", quizzesRouter);
 app.use("/api/rooms", documentsRouter);
 app.use(notFound);
 app.use(errorHandler);

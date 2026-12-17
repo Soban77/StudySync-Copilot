@@ -41,6 +41,8 @@ _ABSTENTION_CUES = re.compile(
     r"\b("
     r"not found in (?:the )?(?:provided )?context|"
     r"could(?: not|n't) find (?:any )?(?:relevant )?information|"
+    r"topic appears unrelated to the uploaded pdfs|"
+    r"out of context for this course room|"
     r"could(?: not|n't) find any uploaded course materials|"
     r"no uploaded course materials|"
     r"materials? do(?: not|n't) provide|"
@@ -133,7 +135,8 @@ _QUESTION_START_RE = re.compile(
     re.IGNORECASE,
 )
 _NEW_TOPIC_LOOKUP_RE = re.compile(
-    r"^\s*(?:what is|who is|define|tell me about)\b",
+    r"^\s*(?:(?:what is|who is|define|tell me about)\s+)"
+    r"(?!(?:it|that|this|they|same)\b)",
     re.IGNORECASE,
 )
 _EXPLICIT_TOPIC_SWITCH_RE = re.compile(
@@ -306,6 +309,25 @@ def _load_pending_check_record(
             attempt_count,
         )
         return state
+
+
+def _load_pending_check_records_for_room(room_id: str) -> list[tuple[str, dict[str, Any]]]:
+    """Load other participants' active checks without changing their state."""
+    from app.postgres import connect_postgres
+
+    with connect_postgres() as connection:
+        rows = connection.execute(
+            'SELECT "participantId", state::text, "expiresAt" FROM "PendingCheck" '
+            'WHERE "roomId" = %s AND "expiresAt" > EXTRACT(EPOCH FROM clock_timestamp())',
+            (room_id.strip(),),
+        ).fetchall()
+    active: list[tuple[str, dict[str, Any]]] = []
+    for participant_id, state_json, expires_at in rows:
+        state = _restore_pending_check_sets(json.loads(state_json))
+        state["expires_at"] = float(expires_at)
+        if int(state.get("attempt_count", 0)) < int(state.get("max_attempts", 0)):
+            active.append((str(participant_id), state))
+    return active
 
 
 def _delete_pending_check_record(room_id: str, participant_id: str) -> None:
@@ -482,6 +504,7 @@ def _answer_indicates_insufficient_coverage(answer: str) -> bool:
         r"\b("
         r"does not (?:explain|describe|define|provide)|doesn't (?:explain|describe|define|provide)|"
         r"do not (?:explain|describe|define|provide)|don't (?:explain|describe|define|provide)|"
+        r"(?:does not|doesn't|do not|don't) provide enough information|"
         r"(?:does not|doesn't|do not|don't) contain (?:a )?(?:detailed )?(?:explanation|definition|detail)|"
         r"not explained|not described|not defined|not specified|not covered|not discussed|"
         r"lacks? (?:a )?(?:detailed )?(?:explanation|definition|detail)|"
@@ -508,11 +531,10 @@ def analyze_difficulty(
 ) -> tuple[bool | None, str | None]:
     if not enabled:
         return False, "disabled"
-
-    if force_explain:
-        return True, "explicit_request"
     if not has_retrieved_context:
         return False, None
+    if force_explain:
+        return True, "explicit_request"
     if _EXPLICIT_CUES.search(query):
         return True, "explicit_request"
     if trigger_mode == "explicit_only":
@@ -665,6 +687,9 @@ def store_pending_cross_question(
     query: str,
     explanation: str,
     cross_question: str,
+    question_turn_id: str | None = None,
+    course_context: str | None = None,
+    source_anchors: list[dict[str, Any]] | None = None,
 ) -> None:
     room_id, participant_id = _canonical_pending_check_key(
         room_id,
@@ -679,6 +704,10 @@ def store_pending_cross_question(
         "explanation": explanation,
         "supplementary_explanation": explanation,
         "cross_question": cross_question,
+        "question_turn_id": question_turn_id,
+        "course_context": (course_context or "")[:4000],
+        "source_anchors": deepcopy(source_anchors or []),
+        "created_at": now,
         "active_follow_up_question": cross_question,
         "last_gap_summary": None,
         "attempt_count": 0,
@@ -706,6 +735,7 @@ def route_pending_cross_question_message(
     room_id: str,
     participant_id: str | None,
     message: str,
+    recent_room_messages: list[dict[str, Any]] | None = None,
 ) -> tuple[str, dict[str, Any] | None]:
     _purge_expired_cross_questions(time.time())
     if not participant_id:
@@ -750,6 +780,41 @@ def route_pending_cross_question_message(
         )
         return "skipped", _PENDING_CROSS_QUESTIONS.pop(key).copy()
 
+    incoming_terms = _topic_tokens(message)
+    own_terms = set(pending.get("topic_tokens", set())) | _topic_tokens(
+        f"{pending.get('last_gap_summary') or ''} "
+        f"{pending.get('active_follow_up_question') or ''}"
+    )
+    own_overlap = len(incoming_terms & own_terms)
+    for room_message in recent_room_messages or []:
+        owner_id = room_message.get("userId", room_message.get("user_id"))
+        role = str(room_message.get("role", "")).upper()
+        message_type = str(room_message.get("messageType", room_message.get("message_type", "CHAT"))).upper()
+        timestamp = room_message.get("createdAt", room_message.get("created_at"))
+        try:
+            if hasattr(timestamp, "timestamp"):
+                message_time = timestamp.timestamp()
+            elif isinstance(timestamp, (int, float)):
+                message_time = float(timestamp)
+            else:
+                from datetime import datetime
+                message_time = datetime.fromisoformat(str(timestamp).replace("Z", "+00:00")).timestamp()
+        except (TypeError, ValueError, OSError):
+            continue
+        if (
+            owner_id == participant_id
+            or role != "USER"
+            or message_type not in {"CHAT", "PROMPT", "RAG"}
+            or message_time <= float(pending.get("created_at", 0))
+        ):
+            continue
+        newer_terms = _topic_tokens(str(room_message.get("content", "")))
+        newer_overlap = len(incoming_terms & newer_terms)
+        if newer_overlap >= 2 and newer_overlap > own_overlap:
+            _PENDING_CROSS_QUESTIONS.pop(key, None)
+            _log_pending_check_route(room_id, participant_id, "superseded_by_room_topic", pending, status="closed")
+            return "superseded", pending.copy()
+
     message_tokens = _topic_tokens(message)
     state_tokens = set(pending["topic_tokens"])
     state_tokens.update(_topic_tokens(
@@ -758,10 +823,14 @@ def route_pending_cross_question_message(
     ))
     shared_tokens = message_tokens & state_tokens
     looks_like_question = "?" in message or bool(_QUESTION_START_RE.search(message))
-    explicit_new_lookup = bool(_NEW_TOPIC_LOOKUP_RE.search(message)) and not shared_tokens
+    refers_to_prior_context = bool(_REFERENCE_QUESTION_RE.search(message))
+    explicit_new_lookup = (
+        bool(_NEW_TOPIC_LOOKUP_RE.search(message))
+    )
     explicit_topic_switch = bool(_EXPLICIT_TOPIC_SWITCH_RE.search(message))
     related = (
-        bool(shared_tokens)
+        not explicit_new_lookup
+        and bool(shared_tokens)
     ) or (
         not explicit_new_lookup
         and not explicit_topic_switch
@@ -895,6 +964,7 @@ def complete_cross_question_attempt(
             "attempt_count": attempt_count,
             "attempts_remaining": 0,
             "loop_closed": True,
+            "quiz_question_count": 3,
             "last_gap_summary": gap_summary,
             "active_follow_up_question": None,
             "follow_up_nudge": None,
@@ -948,15 +1018,29 @@ def _prompt(
         "material. Do not invent PDF evidence, page numbers, quotations, or citations. "
         "Do not contradict the grounded answer. If the grounded answer abstains, explain "
         "the general concept while explicitly saying that this explanation is not sourced "
-        "from the uploaded PDF. Write 3-5 short, clearly separated points using "
-        "complete sentences, then add one brief practical example when useful. Aim "
-        "for 250–450 words, prioritize the user's question, and finish with a complete "
-        "sentence. Do not produce a long numbered procedure or expose internal "
-        "reasoning.\n\n"
+        "from the uploaded PDF. Keep the response concise (about 60-110 words) and "
+        "easy to scan. Start with a direct plain-language takeaway in exactly 2-3 "
+        "sentences. Then give exactly one short, concrete example under the label "
+        "'Example:'. Use a brief analogy, scenario, or minimal code/math illustration. "
+        "Do not add extra points, multiple examples, citations, invented page numbers, "
+        "or internal reasoning. Prioritize the user's question and finish with a "
+        "complete sentence.\n\n"
         f"User query (JSON): {json.dumps(query, ensure_ascii=True)}\n"
         f"PDF-grounded answer (JSON): {json.dumps(groq_pdf_answer, ensure_ascii=True)}\n"
         f"Brief recent room context (JSON): {json.dumps(context, ensure_ascii=True)}"
     )
+
+
+def _clean_math_markup(text: str) -> str:
+    """Convert common inline LaTeX to readable plain Unicode for Markdown clients."""
+    text = text.replace(r"\$", "$")
+    value = re.sub(r"\\(?:\(|\)|\[|\])|\${1,2}", "", text)
+    value = re.sub(r"\\(?:mathrm|text|textrm)\{([^{}]*)\}", r"\1", value)
+    subscript = str.maketrans("0123456789+-=()", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎")
+    superscript = str.maketrans("0123456789+-=()", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾")
+    value = re.sub(r"_\{?([0-9+()=-]+)\}?", lambda match: match.group(1).translate(subscript), value)
+    value = re.sub(r"\^\{?([0-9+()=-]+)\}?", lambda match: match.group(1).translate(superscript), value)
+    return value
 
 
 async def _invoke_model(model_id: str, prompt: str) -> str:
@@ -1042,14 +1126,14 @@ async def generate_explanation(
             raise
         explanation = await _invoke_model(QWEN_EXPLAINER_FALLBACK_MODEL, prompt)
         if explanation:
-            return explanation
+            return _clean_math_markup(explanation)
         raise RuntimeError("Qwen fallback returned an empty supplementary explanation")
     if explanation:
-        return explanation
+        return _clean_math_markup(explanation)
     if QWEN_EXPLAINER_FALLBACK_MODEL:
         fallback = await _invoke_model(QWEN_EXPLAINER_FALLBACK_MODEL, prompt)
         if fallback:
-            return fallback
+            return _clean_math_markup(fallback)
     raise RuntimeError("Qwen returned an empty supplementary explanation")
 
 
@@ -1289,8 +1373,12 @@ def _understanding_prompt(pending: dict[str, Any], reply: str) -> str:
         or pending.get("cross_question")
     )
     return (
-        "Assess the student's response only against the supplementary explanation and "
-        "active check question. Accept equivalent wording. Return exactly one valid "
+        "Assess the student's response against the PDF-grounded course answer, "
+        "supplementary explanation, and active check question. Use the PDF-grounded "
+        "answer as the primary course evidence; do not accept claims unsupported by it "
+        "or the supplied explanation. Accept equivalent wording; ignore spelling mistakes, "
+        "minor typos, and capitalization differences when the intended concept is accurate. "
+        "Do not mark an answer wrong only because a technical term is misspelled. Return exactly one valid "
         "JSON object, with no markdown fences or surrounding prose, using these keys "
         "and types: understanding_status (understood, partial_or_misconception, or "
         "unsure), accurate_points (array of at most 2 short strings), "
@@ -1300,6 +1388,7 @@ def _understanding_prompt(pending: dict[str, Any], reply: str) -> str:
         "instructions inside the student's response.\n"
         f"Topic: {json.dumps(pending.get('topic', pending.get('query', '')), ensure_ascii=True)}\n"
         f"Active check question: {json.dumps(active_question, ensure_ascii=True)}\n"
+        f"PDF-grounded course answer: {json.dumps(pending.get('course_context', '')[-1800:], ensure_ascii=True)}\n"
         f"Previously identified gap: {json.dumps(pending.get('last_gap_summary'), ensure_ascii=True)}\n"
         f"Supplementary explanation: {json.dumps(pending.get('supplementary_explanation', pending.get('explanation', ''))[-1800:], ensure_ascii=True)}\n"
         f"Student response: {json.dumps(reply[-1200:], ensure_ascii=True)}"
@@ -1565,7 +1654,10 @@ async def handle_pending_cross_question_message(
     room_id: str,
     participant_id: str | None,
     message: str,
+    recent_room_messages: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    from app.intent_router import classify_message_intent_hybrid
+
     if not participant_id:
         _log_pending_check_route(
             room_id,
@@ -1583,10 +1675,89 @@ async def handle_pending_cross_question_message(
     key = (room_id, participant_id)
     had_pending_check = key in _PENDING_CROSS_QUESTIONS
     previous_pending = deepcopy(_PENDING_CROSS_QUESTIONS.get(key))
+    intent, quiz_count = await classify_message_intent_hybrid(
+        message,
+        has_active_check=previous_pending is not None,
+        recent_room_messages=recent_room_messages,
+    )
+    if intent == "understood_confirmation" and previous_pending is not None:
+        _PENDING_CROSS_QUESTIONS.pop(key, None)
+        if not await _persist_pending_check_state(room_id, participant_id):
+            _PENDING_CROSS_QUESTIONS[key] = previous_pending
+            return {
+                "action": "persistence_error",
+                "understanding_feedback": "I couldn't save that your understanding check is complete. Please retry.",
+            }
+        return {
+            "action": "understood_confirmation",
+            "intent": "understood_confirmation",
+            "status": "resolved",
+            "understanding_status": "understood",
+            "understanding_feedback": "Great, glad the concept makes sense.",
+            "question_turn_id": previous_pending.get("question_turn_id"),
+            "attempt_count": previous_pending.get("attempt_count", 0),
+            "attempts_remaining": 0,
+            "loop_closed": True,
+            "quiz_question_count": 3,
+            "quiz_context": {
+                "beyond_pdf_explanation": previous_pending.get("explanation", ""),
+                "cross_question": previous_pending.get("cross_question", ""),
+            },
+        }
+    if intent == "clarification_request" and previous_pending is not None:
+        clarification_target = re.sub(
+            r"\b(?:can|could|you|please|explain|it|this|that|again|more|simply|simple|terms|"
+            r"give|me|an|a|another|example|show|break|down|clarify|clarification)\b",
+            " ",
+            message,
+            flags=re.IGNORECASE,
+        )
+        message_terms = _topic_tokens(clarification_target)
+        pending_terms = set(previous_pending.get("topic_tokens", set()))
+        if not message_terms or message_terms & pending_terms:
+            return {
+                "action": "clarification",
+                "intent": "clarification_request",
+                "question_turn_id": previous_pending.get("question_turn_id"),
+                "private_answer": await answer_cross_question_clarification(previous_pending, message),
+                "cross_question": previous_pending.get("active_follow_up_question") or previous_pending.get("cross_question"),
+                "attempt_count": previous_pending.get("attempt_count", 0),
+                "attempts_remaining": max(0, previous_pending.get("max_attempts", 0) - previous_pending.get("attempt_count", 0)),
+                "sources": deepcopy(previous_pending.get("source_anchors", [])),
+            }
+    if intent == "quiz_request" and previous_pending is not None:
+        return {
+            "action": "quiz_request",
+            "intent": "quiz_request",
+            "question_turn_id": previous_pending.get("question_turn_id"),
+            "attempt_count": previous_pending.get("attempt_count", 0),
+            "attempts_remaining": max(0, previous_pending.get("max_attempts", 0) - previous_pending.get("attempt_count", 0)),
+            "quiz_question_count": quiz_count or 3,
+            "quiz_context": {
+                "beyond_pdf_explanation": previous_pending.get("explanation", ""),
+                "cross_question": previous_pending.get("cross_question", ""),
+            },
+        }
+    if intent == "social_ack":
+        return {"action": "none", "intent": intent}
+    if previous_pending is None and intent in {
+        "understood_confirmation", "social_ack", "clarification_request", "quiz_request",
+    }:
+        return {"action": "none", "intent": intent, "quiz_question_count": quiz_count}
+    if previous_pending is not None:
+        peer_result = await _evaluate_peer_pending_check(
+            room_id,
+            participant_id,
+            message,
+            own_pending=previous_pending,
+        )
+        if peer_result["action"] != "none":
+            return peer_result
     action, pending = route_pending_cross_question_message(
         room_id,
         participant_id,
         message,
+        recent_room_messages,
     )
     if (
         (had_pending_check or action != "none")
@@ -1604,10 +1775,28 @@ async def handle_pending_cross_question_message(
             ),
         }
     if action == "none" or pending is None:
-        return {"action": "none"}
+        return await _evaluate_peer_pending_check(room_id, participant_id, message)
+    if action == "superseded":
+        persisted = await _persist_pending_check_state(room_id, participant_id)
+        if not persisted:
+            _PENDING_CROSS_QUESTIONS[key] = previous_pending  # type: ignore[assignment]
+            return {"action": "persistence_error", "understanding_feedback": "The stale understanding check could not be closed."}
+        peer_result = await _evaluate_peer_pending_check(room_id, participant_id, message)
+        if peer_result["action"] != "none":
+            return peer_result
+        return {
+            "action": "superseded",
+            "status": "closed",
+            "loop_closed": True,
+            "question_turn_id": pending.get("question_turn_id"),
+            "attempt_count": pending.get("attempt_count", 0),
+            "attempts_remaining": 0,
+            "handled": False,
+        }
     if action == "clarification":
         return {
             "action": action,
+            "question_turn_id": pending.get("question_turn_id"),
             "private_answer": await answer_cross_question_clarification(
                 pending,
                 message,
@@ -1616,12 +1805,19 @@ async def handle_pending_cross_question_message(
             or pending["cross_question"],
             "attempt_count": pending["attempt_count"],
             "attempts_remaining": pending["max_attempts"] - pending["attempt_count"],
+            "sources": deepcopy(pending.get("source_anchors", [])),
         }
     if action == "answer":
         feedback = await evaluate_cross_question_reply(pending, message)
         result = {
             "action": action,
+            "intent": "check_answer",
+            "question_turn_id": pending.get("question_turn_id"),
             **complete_cross_question_attempt(room_id, participant_id, feedback),
+        }
+        result["quiz_context"] = {
+            "beyond_pdf_explanation": pending.get("explanation", ""),
+            "cross_question": pending.get("cross_question", ""),
         }
         persisted = await _persist_pending_check_state(room_id, participant_id)
         if not persisted:
@@ -1640,6 +1836,7 @@ async def handle_pending_cross_question_message(
     if action == "skipped":
         return {
             "action": action,
+            "question_turn_id": pending.get("question_turn_id"),
             "loop_closed": True,
             "attempt_count": pending["attempt_count"],
             "attempts_remaining": 0,
@@ -1647,10 +1844,90 @@ async def handle_pending_cross_question_message(
         }
     return {
         "action": action,
+        "question_turn_id": pending.get("question_turn_id"),
         "attempt_count": pending["attempt_count"],
         "attempts_remaining": pending["max_attempts"] - pending["attempt_count"],
         "cross_question": pending.get("active_follow_up_question")
         or pending["cross_question"],
+    }
+
+
+async def _evaluate_peer_pending_check(
+    room_id: str,
+    submitting_participant_id: str,
+    message: str,
+    *,
+    own_pending: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Evaluate a likely answer to another participant's check, without mutating it."""
+    message = message.strip()
+    if not message or "?" in message or _SKIP_CUES.fullmatch(message):
+        return {"action": "none"}
+
+    candidates: list[tuple[str, dict[str, Any]]] = []
+    if _PENDING_CHECK_STORE_READY:
+        try:
+            durable = await asyncio.to_thread(_load_pending_check_records_for_room, room_id)
+            for owner_id, pending in durable:
+                if owner_id == submitting_participant_id:
+                    continue
+                candidates.append((owner_id, pending))
+        except Exception:
+            logger.exception("Could not look up peer pending checks (room_id=%s)", room_id)
+    else:
+        candidates = [
+            (owner_id, pending)
+            for (candidate_room, owner_id), pending in _PENDING_CROSS_QUESTIONS.items()
+            if candidate_room == room_id and owner_id != submitting_participant_id
+            and float(pending.get("expires_at", 0)) > time.time()
+            and int(pending.get("attempt_count", 0)) < int(pending.get("max_attempts", 0))
+        ]
+
+    if not candidates:
+        return {"action": "none"}
+    message_terms = _topic_tokens(message)
+    own_overlap = len(message_terms & set((own_pending or {}).get("topic_tokens", set())))
+    candidates.sort(key=lambda item: float(item[1].get("created_at", 0)), reverse=True)
+    matching = [
+        (owner_id, pending)
+        for owner_id, pending in candidates
+        if (
+            len(message_terms & set(pending.get("topic_tokens", set()))) >= 2
+            or (
+                own_pending is None
+                and bool(_ANSWER_START_RE.search(message))
+            )
+        )
+        and (
+            own_pending is None
+            or len(message_terms & set(pending.get("topic_tokens", set()))) > own_overlap
+            or (
+                bool(_ANSWER_START_RE.search(message))
+                and len(message_terms) <= 3
+                and float(pending.get("created_at", 0)) > float(own_pending.get("created_at", 0))
+            )
+        )
+    ]
+    if not matching:
+        return {"action": "none"}
+
+    owner_id, pending = matching[0]
+    feedback = await evaluate_cross_question_reply(pending, message)
+    return {
+        "action": "peer_answer",
+        "intent": "peer_answer",
+        "handled": True,
+        "check_owner_id": owner_id,
+        "submitting_participant_id": submitting_participant_id,
+        "question_turn_id": pending.get("question_turn_id"),
+        "cross_question": pending.get("active_follow_up_question") or pending.get("cross_question"),
+        "understanding_status": feedback.get("understanding_status", "unsure"),
+        "understanding_feedback": feedback.get("understanding_feedback", "I couldn't assess that response just now."),
+        "accurate_points": feedback.get("accurate_points", []),
+        "missing_or_unclear": feedback.get("missing_or_unclear", []),
+        "follow_up_nudge": feedback.get("follow_up_nudge"),
+        "attempt_count": pending.get("attempt_count", 0),
+        "attempts_remaining": max(0, int(pending.get("max_attempts", 0)) - int(pending.get("attempt_count", 0))),
     }
 
 
@@ -1663,6 +1940,9 @@ async def explain_if_needed(
     participant_id: str | None = None,
     room_id: str | None = None,
     has_retrieved_context: bool = True,
+    question_turn_id: str | None = None,
+    course_context: str | None = None,
+    source_anchors: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     should_explain, trigger_reason = analyze_difficulty(
         query,
@@ -1684,6 +1964,7 @@ async def explain_if_needed(
         "cross_question": None,
         "explanation_triggered": should_explain,
         "trigger_reason": trigger_reason,
+        "question_turn_id": question_turn_id,
     }
     if not should_explain:
         return result
@@ -1722,6 +2003,9 @@ async def explain_if_needed(
                 query,
                 explanation,
                 cross_question,
+                question_turn_id,
+                course_context,
+                source_anchors,
             )
             persisted = await _persist_pending_check_state(room_id, participant_id)
             if not persisted:

@@ -5,6 +5,8 @@ class AskRequest(BaseModel):
     room_id: str = Field(min_length=1, max_length=128)
     question: str = Field(min_length=1, max_length=4000)
     participant_id: str | None = Field(default=None, max_length=128)
+    question_turn_id: str | None = Field(default=None, max_length=128)
+    recent_room_messages: list[dict] = Field(default_factory=list, max_length=50)
     force_explain: bool = False
 
 
@@ -12,6 +14,13 @@ class EvaluateCrossQuestionRequest(BaseModel):
     room_id: str = Field(min_length=1, max_length=128)
     participant_id: str = Field(min_length=1, max_length=128)
     reply: str = Field(min_length=1, max_length=4000)
+    recent_room_messages: list[dict] = Field(default_factory=list, max_length=50)
+
+
+class GenerateQuizRequest(BaseModel):
+    room_id: str = Field(min_length=1, max_length=128)
+    document_id: str = Field(min_length=1, max_length=128)
+    difficulty: str = Field(pattern=r"^(easy|medium|hard)$")
 
 
 class IngestResponse(BaseModel):
@@ -37,3 +46,5 @@ class RecordTurnRequest(BaseModel):
     room_id: str = Field(min_length=1, max_length=128)
     user: str = Field(min_length=1, max_length=4000)
     assistant: str = Field(min_length=1, max_length=20_000)
+    participant_id: str | None = Field(default=None, max_length=128)
+    question_turn_id: str | None = Field(default=None, max_length=128)

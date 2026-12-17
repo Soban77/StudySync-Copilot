@@ -7,9 +7,9 @@ const tokenSchema = z.object({ sub: z.string().min(1), email: z.string().email()
 
 export function requireAuth(req: Request, res: Response, next: NextFunction): void {
   const authorization = req.header("authorization");
-  const token = authorization?.startsWith("Bearer ") ? authorization.slice(7) : undefined;
+  const token = authorization?.match(/^Bearer\s+(.+)$/i)?.[1].trim();
   if (!token) {
-    res.status(401).json({ error: "Authentication required" });
+    res.status(401).json({ error: "Authentication required." });
     return;
   }
 
@@ -17,7 +17,11 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
     const claims = tokenSchema.parse(jwt.verify(token, config.JWT_SECRET));
     req.user = { id: claims.sub, email: claims.email };
     next();
-  } catch {
-    res.status(401).json({ error: "Invalid or expired token" });
+  } catch (error) {
+    res.status(401).json({
+      error: error instanceof jwt.TokenExpiredError
+        ? "Session expired. Please sign in again."
+        : "Invalid session. Please sign in again.",
+    });
   }
 }

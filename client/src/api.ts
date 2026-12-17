@@ -1,18 +1,60 @@
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:4000";
 
+type UnauthorizedHandler = (message: string) => void;
+let unauthorizedHandler: UnauthorizedHandler | null = null;
+
+export class ApiError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+export function setUnauthorizedHandler(handler: UnauthorizedHandler): () => void {
+  unauthorizedHandler = handler;
+  return () => {
+    if (unauthorizedHandler === handler) unauthorizedHandler = null;
+  };
+}
+
 export function getToken(): string | null {
   return localStorage.getItem("study-token");
+}
+
+export async function apiRequest(path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  const requiresAuth = !path.startsWith("/api/auth/");
+  const token = getToken();
+  if (requiresAuth && token) headers.set("Authorization", `Bearer ${token}`);
+  else headers.delete("Authorization");
+  const response = await fetch(`${API_URL}${path}`, { ...init, headers });
+  if (response.status === 401 && requiresAuth && getToken() === token) {
+    let message = "Authentication required.";
+    try {
+      const body = await response.clone().json() as { error?: string };
+      message = body.error ?? message;
+    } catch {
+      // Use a safe auth message if the server response is not JSON.
+    }
+    unauthorizedHandler?.(message);
+    throw new ApiError("", response.status);
+  }
+  return response;
 }
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("Content-Type", "application/json");
-  const token = getToken();
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-  const response = await fetch(`${API_URL}${path}`, { ...init, headers });
+  const response = await apiRequest(path, { ...init, headers });
   if (!response.ok) {
-    const body = await response.json().catch(() => ({ error: "Request failed" })) as { error?: string };
-    throw new Error(body.error ?? `Request failed (${response.status})`);
+    let message = `Request failed (${response.status})`;
+    try {
+      const body = await response.json() as { error?: string };
+      message = body.error ?? message;
+    } catch {
+      // Keep the status-based message for non-JSON error responses.
+    }
+    throw new ApiError(message, response.status);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
