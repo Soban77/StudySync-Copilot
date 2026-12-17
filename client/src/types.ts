@@ -71,3 +71,44 @@ export type QuizOffer = {
   documentId?: string;
   coverage?: number;
 };
+
+export type RecapTopic = {
+  label: string;
+  snippet: string;
+  questionTurnId: string | null;
+  questionTurnIds: string[];
+  createdAt: string;
+  explanationCount: number;
+};
+export type RecapSource = PageAnchor & { explanationCount: number; questionTurnIds: string[] };
+export type RecapOpenCheck = {
+  question_turn_id?: string | null;
+  topic?: string | null;
+  prompt?: string | null;
+  attempt_count?: number;
+  attempts?: number;
+  created_at?: number | string | null;
+  expires_at?: number | null;
+};
+export type RecapWeakSpot = {
+  label: string;
+  pages: string[];
+  missedChecks: number;
+  quizAttempts: number;
+  averageQuizScore: number | null;
+};
+export type RoomRecap = {
+  coveredTopics: RecapTopic[];
+  sources: RecapSource[];
+  documents: Array<{ id: string; filename: string; coveredPages: number }>;
+  openChecks: RecapOpenCheck[];
+  groupWeakSpots: RecapWeakSpot[];
+  activity: { completedExplanations: number; completedQuizAttempts: number; activeDocuments: number };
+  suggestedNext: Array<{ label: string; reason: string; questionTurnId?: string }>;
+  roomNotes: string;
+};
+export type CatchUpRecap = Pick<RoomRecap, "coveredTopics" | "sources" | "suggestedNext"> & {
+  summary: string;
+  mode: "llm" | "deterministic";
+  fallbackReason: "rate_limited" | "unavailable" | null;
+};

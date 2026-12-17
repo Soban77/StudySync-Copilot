@@ -8,8 +8,8 @@ import {
   Info, LoaderCircle, LogOut, Menu, MessageCircle, Plus, Send, Settings2, Sparkles,
   Trash2, UserPlus, Users, X,
 } from "lucide-react";
-import { API_URL, api, apiRequest, getToken, setUnauthorizedHandler } from "./api";
-import type { Message, MessageType, PageAnchor, Room, User } from "./types";
+import { API_URL, api, apiRequest, catchMeUp, getRoomRecap, getToken, setUnauthorizedHandler } from "./api";
+import type { CatchUpRecap, Message, MessageType, PageAnchor, Room, RoomRecap, User } from "./types";
 import ConfirmationModal from "./ConfirmationModal";
 import QuizInterface from "./QuizInterface";
 import type {
@@ -209,6 +209,13 @@ export default function App() {
   const [confirmationBusy, setConfirmationBusy] = useState(false);
   const [showMembers, setShowMembers] = useState(false);
   const [showRoomDetails, setShowRoomDetails] = useState(false);
+  const [showRecap, setShowRecap] = useState(false);
+  const [roomRecap, setRoomRecap] = useState<RoomRecap | null>(null);
+  const [catchUpResult, setCatchUpResult] = useState<CatchUpRecap | null>(null);
+  const [recapLoading, setRecapLoading] = useState(false);
+  const [catchUpLoading, setCatchUpLoading] = useState(false);
+  const [recapError, setRecapError] = useState("");
+  const [highlightedCheckTurn, setHighlightedCheckTurn] = useState<string | null>(null);
   const [roomLinkCopied, setRoomLinkCopied] = useState(false);
   const [roomIdInput, setRoomIdInput] = useState("");
   const [joiningRoom, setJoiningRoom] = useState(false);
@@ -835,6 +842,44 @@ export default function App() {
     }
   }
 
+  async function openRecap() {
+    if (!activeRoom) return;
+    setShowRecap(true);
+    setRecapLoading(true);
+    setRecapError("");
+    setCatchUpResult(null);
+    try {
+      setRoomRecap(await getRoomRecap(activeRoom.id));
+    } catch (error) {
+      setRecapError(error instanceof Error ? error.message : "Room recap could not be loaded.");
+    } finally {
+      setRecapLoading(false);
+    }
+  }
+
+  async function generateCatchUp() {
+    if (!activeRoom || catchUpLoading) return;
+    setCatchUpLoading(true);
+    setRecapError("");
+    try {
+      setCatchUpResult(await catchMeUp(activeRoom.id));
+    } catch (error) {
+      setRecapError(error instanceof Error ? error.message : "Catch Me Up could not be generated.");
+    } finally {
+      setCatchUpLoading(false);
+    }
+  }
+
+  function jumpToCheck(questionTurnId: string) {
+    const matches = [...document.querySelectorAll<HTMLElement>("[data-question-turn-id]")]
+      .filter((element) => element.dataset.questionTurnId === questionTurnId);
+    const target = matches.find((element) => element.dataset.messageType === "UNDERSTANDING_CHECK") ?? matches[0];
+    if (!target) return;
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    setHighlightedCheckTurn(questionTurnId);
+    window.setTimeout(() => setHighlightedCheckTurn((current) => current === questionTurnId ? null : current), 1800);
+  }
+
   async function uploadDocument(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     if (!file || !activeRoom) return;
@@ -1259,7 +1304,7 @@ export default function App() {
         </section>
 
         <section className="chat-pane">
-          <div className="chat-header"><div className="chat-title-wrap"><button className="mobile-menu icon-button" aria-label="Open rooms" onClick={() => setMenuOpen((v) => !v)}><Menu size={18} /></button><div><h1>{activeRoom?.name ?? "Welcome to Studyspace"}</h1><p><span className="online-dot" /> {members.length} studying now <span className="header-divider">·</span> Focus room</p></div></div><div className="chat-controls">{activeRoom && <button className="icon-button" title="Room details and share link" aria-label="Room details and share link" onClick={() => setShowRoomDetails(true)}><Info size={17} /></button>}<button className={`icon-button ${showNotes ? "active-control" : ""}`} title="Collaborative room notes" onClick={() => setShowNotes((value) => !value)}><FileText size={17} /></button><button className="member-count" onClick={() => setShowMembers((v) => !v)}><Users size={15} /> {members.length} <div className="avatar-stack">{members.slice(0, 3).map((person, index) => <span className={`avatar-stack-item color-${index}`} key={person.id}>{person.name.slice(0, 1).toUpperCase()}</span>)}</div></button><button className={`icon-button ${showCopilot ? "active-control" : ""}`} onClick={() => setShowCopilot((v) => !v)} title="Toggle AI copilot"><Bot size={18} /></button></div></div>
+          <div className="chat-header"><div className="chat-title-wrap"><button className="mobile-menu icon-button" aria-label="Open rooms" onClick={() => setMenuOpen((v) => !v)}><Menu size={18} /></button><div><h1>{activeRoom?.name ?? "Welcome to Studyspace"}</h1><p><span className="online-dot" /> {members.length} studying now <span className="header-divider">·</span> Focus room</p></div></div><div className="chat-controls">{activeRoom && <button className={`icon-button ${showRecap ? "active-control" : ""}`} title="Room recap and catch me up" aria-label="Room recap and catch me up" onClick={openRecap}><BookOpen size={17} /></button>}{activeRoom && <button className="icon-button" title="Room details and share link" aria-label="Room details and share link" onClick={() => setShowRoomDetails(true)}><Info size={17} /></button>}<button className={`icon-button ${showNotes ? "active-control" : ""}`} title="Collaborative room notes" onClick={() => setShowNotes((value) => !value)}><FileText size={17} /></button><button className="member-count" onClick={() => setShowMembers((v) => !v)}><Users size={15} /> {members.length} <div className="avatar-stack">{members.slice(0, 3).map((person, index) => <span className={`avatar-stack-item color-${index}`} key={person.id}>{person.name.slice(0, 1).toUpperCase()}</span>)}</div></button><button className={`icon-button ${showCopilot ? "active-control" : ""}`} onClick={() => setShowCopilot((v) => !v)} title="Toggle AI copilot"><Bot size={18} /></button></div></div>
           {roomMembership && <div className="room-actions">{roomMembership.role === "ADMIN" && <button onClick={() => { setInviteEmail(""); setInviteCandidate(null); setInviteFeedback(""); setInviteSent(false); setShowInviteModal(true); }} title="Invite a registered user"><UserPlus size={14} /> Invite user</button>}<button onClick={confirmRoomExit} title={roomMembership.role === "ADMIN" ? "Delete room" : "Leave room"}><LogOut size={14} /> {roomMembership.role === "ADMIN" ? "Delete room" : "Leave room"}</button>{roomMembership.role === "ADMIN" && <button onClick={confirmClearHistory} title="Clear room chat history"><Trash2 size={14} /> Clear history</button>}</div>}
           <div className="session-banner"><span className="banner-icon"><Sparkles size={15} /></span><span><strong>Make this a focused session.</strong> Share what you’re working on and learn together.</span><button onClick={() => setNotice("Focus session started. You're all set!")}>Start focus <span>→</span></button></div>
           <AnimatePresence>
@@ -1307,8 +1352,10 @@ export default function App() {
                   const sourceStatus = item.metadata?.sourceStatus;
                   return (
                     <motion.article
-                      className={`message-row ${isOwn ? "message-own" : ""} ${isAssistant ? "message-assistant" : ""} message-type-${messageType.toLowerCase()}`}
+                      className={`message-row ${isOwn ? "message-own" : ""} ${isAssistant ? "message-assistant" : ""} message-type-${messageType.toLowerCase()} ${questionTurnId === highlightedCheckTurn ? "recap-check-highlight" : ""}`}
                       key={item.id}
+                      data-question-turn-id={messageType === "UNDERSTANDING_CHECK" ? questionTurnId ?? undefined : undefined}
+                      data-message-type={messageType}
                       initial={{ opacity: 0, y: 8 }}
                       animate={{ opacity: 1, y: 0 }}
                     >
@@ -1344,6 +1391,29 @@ export default function App() {
           {showCopilot && <motion.aside className="copilot-pane" initial={{ width: 0, opacity: 0 }} animate={{ width: 320, opacity: 1 }} exit={{ width: 0, opacity: 0 }} transition={{ duration: 0.22 }}><div className="copilot-inner"><div className="copilot-heading"><div className="copilot-icon"><Sparkles size={16} /></div><div><strong>AI Copilot</strong><span>Your study companion</span></div><button className="subtle-icon" onClick={() => setShowCopilot(false)} aria-label="Close copilot"><X size={16} /></button></div><div className="copilot-status"><span className="status-sparkle"><Sparkles size={13} /></span><span>{isStreaming ? hasStreamingToken ? "Copilot is responding..." : "Copilot is thinking..." : "Ready when you are"}</span>{isStreaming ? <LoaderCircle className="spin" size={13} /> : <span className="status-indicator" />}</div><div className="copilot-content">{answer ? <motion.div className="ai-answer" initial={{ opacity: 0 }} animate={{ opacity: 1 }}><div className="ai-answer-label"><span><Bot size={14} /> STUDY COPILOT</span><button className="subtle-icon" onClick={() => navigator.clipboard?.writeText(answer)} title="Copy answer"><Check size={14} /></button></div><div className="answer-markdown"><MarkdownContent content={answer} /><span className="stream-cursor" /></div>{sources.length > 0 && <div className="sources-list"><strong>Sources</strong>{sources.map((source, index) => <span key={`${source.filename}-${index}`}><FileText size={13} /> {source.filename} · p. {source.page}</span>)}</div>}{beyondPdfExplanation && <div className="supplementary-explanation"><strong>Supplementary context · beyond the PDF</strong><MarkdownContent content={beyondPdfExplanation} /></div>}</motion.div> : <div className="copilot-welcome"><div className="copilot-illustration"><div className="illustration-orbit orbit-one" /><div className="illustration-orbit orbit-two" /><div className="illustration-center"><Sparkles size={23} /></div><span className="orbit-star star-one">✦</span><span className="orbit-star star-two">✧</span></div><span className="eyebrow">YOUR PERSONAL STUDY GUIDE</span><h3>What are we learning today?</h3><p>Ask a question about your course material. I’ll help you break it down.</p><div className="suggestion-list"><button onClick={() => setQuestion("Can you summarize the key concepts?")}>✦ &nbsp; Summarize key concepts</button><button onClick={() => setQuestion("Quiz me on the important ideas")}>⌁ &nbsp; Quiz me on this topic</button></div></div>}</div><form className="copilot-composer" onSubmit={streamAnswer}><textarea value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask anything about your materials..." rows={2} disabled={!activeRoom || isStreaming} /><label className="beyond-pdf-toggle"><input type="checkbox" checked={forceBeyondPdf} onChange={(event) => setForceBeyondPdf(event.target.checked)} disabled={isStreaming} /> Add a separate explanation beyond the PDF</label><div><span><Sparkles size={12} /> AI can make mistakes</span><button type="submit" disabled={!question.trim() || !activeRoom || isStreaming} aria-label="Ask copilot">{isStreaming ? <LoaderCircle className="spin" size={15} /> : <Send size={15} />}</button></div></form><div className="copilot-bottom"><span className="ai-orb-small"><Sparkles size={12} /></span><span>PDF answer and extra context stay separate</span><button className="subtle-icon"><Settings2 size={14} /></button></div></div></motion.aside>}
         </AnimatePresence>
       </div>
+      <AnimatePresence>{showRecap && activeRoom && <motion.div className="recap-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setShowRecap(false)}>
+        <motion.aside className="recap-panel" role="dialog" aria-modal="true" aria-labelledby="room-recap-title" initial={{ x: 24, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: 24, opacity: 0 }} onClick={(event) => event.stopPropagation()}>
+          <div className="recap-heading"><div><span className="eyebrow">ROOM RECAP</span><h2 id="room-recap-title">{activeRoom.name}</h2></div><button className="subtle-icon" onClick={() => setShowRecap(false)} aria-label="Close room recap"><X size={17} /></button></div>
+          {recapError && <div className="recap-error" role="alert">{recapError}</div>}
+          {recapLoading ? <div className="recap-loading"><LoaderCircle className="spin" size={17} /> Gathering room activity…</div> : roomRecap ? <div className="recap-content">
+            <section className="recap-section"><div className="recap-section-title"><h3>Catch Me Up</h3><button className="button-primary recap-generate" disabled={catchUpLoading} onClick={generateCatchUp}>{catchUpLoading ? <LoaderCircle className="spin" size={13} /> : <Sparkles size={13} />} {catchUpResult ? "Refresh summary" : "Generate summary"}</button></div>
+              {catchUpResult ? <div className="recap-summary"><p>{catchUpResult.summary}</p>{catchUpResult.mode === "deterministic" && <span className="recap-mode-badge">Quick summary · {catchUpResult.fallbackReason === "rate_limited" ? "AI is rate limited" : "AI unavailable"}</span>}</div> : <p className="recap-hint">Generate a short summary of recent explanations, sources, and suggested next steps.</p>}
+              {roomRecap.suggestedNext.length > 0 && <div className="recap-next-steps"><strong>Suggested next</strong>{roomRecap.suggestedNext.map((step) => <span key={`${step.reason}-${step.label}`}>{step.label}</span>)}</div>}
+            </section>
+            <section className="recap-section"><h3>Topics &amp; Sources Covered</h3>
+              {roomRecap.coveredTopics.length ? roomRecap.coveredTopics.map((topic, index) => <article className="recap-topic" key={`${topic.questionTurnId ?? topic.label}-${index}`}><strong>{topic.label}</strong><p>{topic.snippet}</p><div className="recap-chips">{roomRecap.sources.filter((source) => topic.questionTurnIds.some((turnId) => source.questionTurnIds.includes(turnId))).map((source) => <span className="recap-chip" key={source.anchor_id ?? `${source.filename}:${source.page}`}>{source.filename} · p. {source.page}{source.section ? ` · ${source.section}` : ""}</span>)}</div></article>) : <p className="recap-empty">No completed explanations yet.</p>}
+              {!roomRecap.sources.length && roomRecap.documents.length > 0 && <div className="recap-chips">{roomRecap.documents.map((document) => <span className="recap-chip" key={document.id}>{document.filename}</span>)}</div>}
+            </section>
+            <section className="recap-section"><h3>Your Open Checks</h3>
+              {roomRecap.openChecks.length ? roomRecap.openChecks.map((check, index) => <button className="recap-check" key={check.question_turn_id ?? index} disabled={!check.question_turn_id} onClick={() => check.question_turn_id && jumpToCheck(check.question_turn_id)}><strong>{check.prompt || check.topic || "Open understanding check"}</strong><span>{check.question_turn_id ? `Turn ${check.question_turn_id.slice(0, 8)}` : "Active check"} · {check.attempt_count ?? 0}/{check.attempts ?? 0} attempts</span></button>) : <p className="recap-empty">You have no active checks.</p>}
+            </section>
+            <section className="recap-section"><h3>Group Weak Spots</h3>
+              {roomRecap.groupWeakSpots.length ? roomRecap.groupWeakSpots.map((spot) => <article className="recap-weak-spot" key={spot.label}><strong>{spot.label}</strong><span>{spot.missedChecks} missed responses{spot.averageQuizScore !== null ? ` · ${spot.averageQuizScore}% average quiz score` : ""}</span>{spot.pages.length > 0 && <small>{spot.pages.join(" · ")}</small>}</article>) : <p className="recap-empty">No repeated quiz or understanding-check gaps recorded.</p>}
+            </section>
+            <p className="recap-activity">{roomRecap.activity.completedExplanations} explanations · {roomRecap.activity.completedQuizAttempts} completed quizzes · {roomRecap.activity.activeDocuments} documents</p>
+          </div> : !recapError ? <p className="recap-empty">This room has no recap data yet.</p> : null}
+        </motion.aside>
+      </motion.div>}</AnimatePresence>
       <AnimatePresence>{showMembers && <motion.div className="members-popover" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }}><div className="popover-heading">In this room <button className="subtle-icon" onClick={() => setShowMembers(false)}><X size={15} /></button></div>{members.map((person) => <div className="member-line" key={person.id}><span className="avatar avatar-other">{person.name.slice(0, 1).toUpperCase()}</span><span>{person.name}{person.id === user?.id ? " (you)" : ""}</span><i /></div>)}{!members.length && <span className="empty-small">No one else is here just yet.</span>}</motion.div>}</AnimatePresence>
       <AnimatePresence>{showRoomDetails && activeRoom && <motion.div className="invite-modal-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setShowRoomDetails(false)}>
         <motion.section className="invite-modal room-details-modal" role="dialog" aria-modal="true" aria-labelledby="room-details-title" initial={{ opacity: 0, y: 12, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 12, scale: 0.98 }} onClick={(event) => event.stopPropagation()}>

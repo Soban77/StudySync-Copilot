@@ -311,6 +311,42 @@ def _load_pending_check_record(
         return state
 
 
+def read_active_pending_check_summary(
+    room_id: str,
+    participant_id: str,
+) -> dict[str, Any] | None:
+    """Read one participant's active check without expiring or mutating its row."""
+    from app.postgres import connect_postgres
+
+    room_id, participant_id = _canonical_pending_check_key(room_id, participant_id)
+    with connect_postgres() as connection:
+        row = connection.execute(
+            'SELECT state::text, "expiresAt" FROM "PendingCheck" '
+            'WHERE "roomId" = %s AND "participantId" = %s',
+            (room_id, participant_id),
+        ).fetchone()
+    if row is None:
+        return None
+    state_json, expires_at = row
+    expires_at = float(expires_at)
+    if expires_at <= time.time():
+        return None
+    state = json.loads(state_json)
+    attempts = int(state.get("attempt_count", 0))
+    max_attempts = int(state.get("max_attempts", 0))
+    if max_attempts <= 0 or attempts >= max_attempts:
+        return None
+    return {
+        "question_turn_id": state.get("question_turn_id"),
+        "topic": state.get("topic"),
+        "prompt": state.get("active_follow_up_question") or state.get("cross_question"),
+        "attempt_count": attempts,
+        "attempts": max_attempts,
+        "created_at": state.get("created_at"),
+        "expires_at": expires_at,
+    }
+
+
 def _load_pending_check_records_for_room(room_id: str) -> list[tuple[str, dict[str, Any]]]:
     """Load other participants' active checks without changing their state."""
     from app.postgres import connect_postgres

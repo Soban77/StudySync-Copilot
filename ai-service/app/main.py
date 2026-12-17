@@ -7,7 +7,13 @@ from typing import AsyncIterator
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from app.config import validate_configuration
+from app.config import (
+    QWEN_API_KEY,
+    QWEN_BASE_URL,
+    QWEN_EXPLAINER_MODEL,
+    QWEN_RECAP_SUMMARY_MAX_TOKENS,
+    validate_configuration,
+)
 from app.memory import evict_room, refresh_recorded_turn
 from app.rag import CHROMA_DIRECTORY, delete_document, delete_room, ingest, stream_answer
 from app.schemas import (
@@ -19,6 +25,7 @@ from app.schemas import (
     GenerateQuizRequest,
     IngestResponse,
     RecordTurnRequest,
+    RecapSummaryRequest,
 )
 from app.security import require_service_key
 
@@ -38,6 +45,62 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Study Copilot AI Service", version="1.0.0", lifespan=lifespan)
+
+
+@app.get("/pending-checks/{room_id}/{participant_id}", dependencies=[Depends(require_service_key)])
+async def get_participant_pending_check(room_id: str, participant_id: str):
+    from app.qwen_explainer import read_active_pending_check_summary
+
+    try:
+        check = await asyncio.to_thread(
+            read_active_pending_check_summary,
+            room_id,
+            participant_id,
+        )
+    except Exception as error:
+        logger.exception("Pending-check read failed")
+        raise HTTPException(status_code=503, detail="Pending checks are unavailable") from error
+    return {"checks": [check] if check else []}
+
+
+@app.post("/recap/summarize", dependencies=[Depends(require_service_key)])
+async def summarize_recap(request: RecapSummaryRequest):
+    from langchain_groq import ChatGroq
+
+    context = {
+        "topics_covered": request.topics_covered,
+        "sources": request.sources,
+        "suggested_next": request.suggested_next,
+        "room_notes": request.room_notes,
+    }
+    prompt = (
+        "Write a concise catch-up for a learner returning to a shared course room. "
+        "Use only the supplied context. In 3-5 short sentences, summarize covered ideas, "
+        "cite source filenames/pages where useful, and end with the suggested next step. "
+        "Do not invent facts or sources.\n"
+        f"Context: {json.dumps(context, ensure_ascii=False, separators=(',', ':'))}"
+    )
+    try:
+        model = ChatGroq(
+            model=QWEN_EXPLAINER_MODEL,
+            groq_api_key=QWEN_API_KEY,
+            base_url=QWEN_BASE_URL,
+            temperature=0.1,
+            max_tokens=int(QWEN_RECAP_SUMMARY_MAX_TOKENS),
+            timeout=12,
+        )
+        response = await asyncio.wait_for(model.ainvoke(prompt), timeout=12)
+        summary = str(getattr(response, "content", "")).strip()
+        if not summary:
+            raise RuntimeError("The summarizer returned an empty response")
+        return {"summary": summary}
+    except asyncio.TimeoutError as error:
+        raise HTTPException(status_code=504, detail="Recap summarization timed out") from error
+    except Exception as error:
+        if getattr(error, "status_code", None) == 429 or error.__class__.__name__ == "RateLimitError":
+            raise HTTPException(status_code=429, detail="Recap summarization is rate limited") from error
+        logger.exception("Recap summarization failed")
+        raise HTTPException(status_code=503, detail="Recap summarization is unavailable") from error
 
 
 @app.exception_handler(Exception)

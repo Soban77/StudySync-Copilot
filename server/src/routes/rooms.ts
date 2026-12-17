@@ -7,6 +7,7 @@ import { requireAuth } from "../middleware/auth";
 import { HttpError } from "../middleware/errors";
 import { createRoom, listRooms, requireMembership, roomMessages } from "../services/rooms";
 import { emitRoomEvent, emitUserEvent } from "../services/room-events";
+import { getRoomRecap, requestAiRecapSummary, summarizeCatchUp } from "../services/recap";
 
 export const roomsRouter = Router();
 roomsRouter.use(requireAuth);
@@ -138,6 +139,25 @@ roomsRouter.patch("/:roomId/notes", async (req, res, next) => {
 roomsRouter.get("/:roomId/messages", async (req, res, next) => {
   try {
     res.json(await roomMessages(req.user!.id, req.params.roomId));
+  } catch (error) {
+    next(error);
+  }
+});
+
+roomsRouter.get("/:roomId/recap", async (req, res, next) => {
+  try {
+    await requireMembership(req.user!.id, req.params.roomId);
+    res.json(await getRoomRecap(req.params.roomId, req.user!.id));
+  } catch (error) {
+    next(error);
+  }
+});
+
+roomsRouter.post("/:roomId/recap/catch-me-up", async (req, res, next) => {
+  try {
+    await requireMembership(req.user!.id, req.params.roomId);
+    const recap = await getRoomRecap(req.params.roomId, req.user!.id);
+    res.json(await summarizeCatchUp(recap, requestAiRecapSummary));
   } catch (error) {
     next(error);
   }

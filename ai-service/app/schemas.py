@@ -48,3 +48,10 @@ class RecordTurnRequest(BaseModel):
     assistant: str = Field(min_length=1, max_length=20_000)
     participant_id: str | None = Field(default=None, max_length=128)
     question_turn_id: str | None = Field(default=None, max_length=128)
+
+
+class RecapSummaryRequest(BaseModel):
+    topics_covered: list[str] = Field(default_factory=list, max_length=15)
+    sources: list[dict] = Field(default_factory=list, max_length=40)
+    suggested_next: list[str] = Field(default_factory=list, max_length=2)
+    room_notes: str | None = Field(default=None, max_length=1200)

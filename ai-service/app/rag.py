@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import AsyncIterator, Any
 
 from fastapi import HTTPException, UploadFile
-from langchain_chroma import Chroma
 from langchain_community.document_loaders import PyPDFLoader, TextLoader
 from langchain_core.documents import Document
 from langchain_core.prompts import ChatPromptTemplate
@@ -327,7 +326,7 @@ class BM25Index:
         return scores[:limit]
 
 
-def _build_bm25_index(room_id: str, store: Chroma) -> BM25Index:
+def _build_bm25_index(room_id: str, store: Any) -> BM25Index:
     with _BM25_INDEX_LOCK:
         existing = _BM25_INDEXES.get(room_id)
         if existing is not None:
@@ -583,9 +582,10 @@ def _clear_bm25_index(room_id: str) -> None:
         _BM25_INDEXES.pop(room_id, None)
 
 
-def _vector_store(room_id: str) -> Chroma:
+def _vector_store(room_id: str) -> Any:
     if not GEMINI_API_KEY:
         raise HTTPException(status_code=503, detail="Document retrieval requires GEMINI_API_KEY")
+    from langchain_chroma import Chroma
     from langchain_google_genai import GoogleGenerativeAIEmbeddings
 
     return Chroma(
@@ -599,6 +599,8 @@ def _vector_store(room_id: str) -> Chroma:
 
 
 def quiz_document_passages(room_id: str, document_id: str) -> list[str]:
+    from langchain_chroma import Chroma
+
     store = Chroma(
         collection_name=_collection_name(room_id),
         persist_directory=str(CHROMA_DIRECTORY),
@@ -682,12 +684,16 @@ async def ingest(room_id: str, document_id: str, upload: UploadFile) -> tuple[st
 
 
 def delete_document(room_id: str, document_id: str) -> None:
+    from langchain_chroma import Chroma
+
     store = Chroma(collection_name=_collection_name(room_id), persist_directory=str(CHROMA_DIRECTORY))
     store.delete(where={"document_id": document_id})
     _clear_bm25_index(room_id)
 
 
 def delete_room(room_id: str) -> None:
+    from langchain_chroma import Chroma
+
     store = Chroma(collection_name=_collection_name(room_id), persist_directory=str(CHROMA_DIRECTORY))
     try:
         store.delete_collection()

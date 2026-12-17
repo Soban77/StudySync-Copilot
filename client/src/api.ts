@@ -60,4 +60,15 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+export function getRoomRecap(roomId: string) {
+  return api<import("./types").RoomRecap>(`/api/rooms/${encodeURIComponent(roomId)}/recap`);
+}
+
+export function catchMeUp(roomId: string) {
+  return api<import("./types").CatchUpRecap>(`/api/rooms/${encodeURIComponent(roomId)}/recap/catch-me-up`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
 export { API_URL };
