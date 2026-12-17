@@ -4,6 +4,16 @@ import { persistIngestedDocument } from "../src/services/document-ingestion";
 import { prisma } from "../src/db";
 import { cleanupIncompleteAiUserTurn } from "../src/services/ai-turns";
 import { setRoomEmitter } from "../src/services/room-events";
+import { duplicateUploadConflict } from "../src/routes/documents";
+
+test("near-duplicate uploads return 409 without override and allow warning passthrough", () => {
+  const conflict = duplicateUploadConflict({ duplicateStatus: "blocked", allowDuplicate: false, similarFilename: "lecture-old.pdf", overlapRatio: 0.94 });
+  assert.equal(conflict?.status, 409);
+  assert.equal(conflict?.body.similarFilename, "lecture-old.pdf");
+  assert.equal(conflict?.body.overlapRatio, 0.94);
+  assert.equal(duplicateUploadConflict({ duplicateStatus: "blocked", allowDuplicate: true }), null);
+  assert.equal(duplicateUploadConflict({ duplicateStatus: "warning", allowDuplicate: false }), null);
+});
 
 test("removes ingested vectors if document metadata persistence fails", async () => {
   const calls: string[] = [];

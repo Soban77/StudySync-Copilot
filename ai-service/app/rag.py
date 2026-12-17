@@ -24,6 +24,8 @@ from app.config import (
     RAG_MIN_CHUNKS as CONFIG_RAG_MIN_CHUNKS,
     RAG_MAX_CHUNKS as CONFIG_RAG_MAX_CHUNKS,
     RAG_MAX_RELATIVE_L2_MARGIN as CONFIG_RAG_MAX_RELATIVE_L2_MARGIN,
+    RAG_ENABLE_MMR, RAG_MMR_LAMBDA, RAG_DEDUP_SIMILARITY_THRESHOLD,
+    RAG_MAX_CHUNKS_PER_DOC, DOC_DUPLICATE_WARN_THRESHOLD, DOC_DUPLICATE_BLOCK_THRESHOLD,
     parse_rag_max_distance,
     parse_rag_min_chunks,
     parse_rag_max_chunks,
@@ -393,8 +395,9 @@ def _hybrid_retrieve(
         )
     )
     deduplicated = _deduplicate_same_page(distance_candidates)
+    diversified = _diversify_candidates(deduplicated)
     selected = _select_page_aware_chunks(
-        deduplicated,
+        diversified,
         search_query=search_query,
     )
     documents = [candidate["document"] for candidate in selected]
@@ -431,6 +434,8 @@ def _hybrid_retrieve(
         "distance_pass_count": len(distance_candidates),
         "same_page_duplicate_count": len(distance_candidates) - len(deduplicated),
         "fused_passed_chunk_count": len(documents),
+        "mmr_enabled": RAG_ENABLE_MMR,
+        "max_chunks_per_doc": int(RAG_MAX_CHUNKS_PER_DOC),
         "rrf_results": [
             {
                 "rank": rank,
@@ -457,6 +462,74 @@ def _document_signature(document: Document) -> tuple[str, str, str, str]:
         str(metadata.get("document_id", "")),
         str(metadata.get("page", "")),
     )
+
+
+def _text_similarity(first: str, second: str) -> float:
+    left, right = set(_tokenize(first)), set(_tokenize(second))
+    union = left | right
+    return len(left & right) / len(union) if union else 0.0
+
+
+def _diversify_candidates(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Greedy lexical MMR with a soft document cap; preserves original metadata."""
+    if len(candidates) < 2:
+        return candidates
+    distinct_docs = {str(c["document"].metadata.get("document_id") or c["document"].metadata.get("filename", "")) for c in candidates}
+    cap = max(1, int(RAG_MAX_CHUNKS_PER_DOC)) if len(distinct_docs) > 1 else len(candidates)
+    remaining = list(candidates)
+    selected: list[dict[str, Any]] = []
+    counts: Counter[str] = Counter()
+    threshold = float(RAG_DEDUP_SIMILARITY_THRESHOLD)
+    weight = float(RAG_MMR_LAMBDA)
+    while remaining:
+        eligible = [c for c in remaining if counts[str(c["document"].metadata.get("document_id") or c["document"].metadata.get("filename", ""))] < cap]
+        if not eligible:
+            # Soft cap: fill remaining slots from otherwise valid candidates.
+            eligible = remaining
+        def score(candidate: dict[str, Any]) -> float:
+            relevance = float(candidate.get("rrf_score", 0.0))
+            similarity = max((_text_similarity(candidate["document"].page_content, chosen["document"].page_content) for chosen in selected), default=0.0)
+            return weight * relevance - (1 - weight) * similarity
+        best = max(eligible, key=score)
+        remaining.remove(best)
+        best_document = str(best["document"].metadata.get("document_id") or best["document"].metadata.get("filename", ""))
+        if RAG_ENABLE_MMR and any(
+            best_document != str(item["document"].metadata.get("document_id") or item["document"].metadata.get("filename", ""))
+            and _text_similarity(best["document"].page_content, item["document"].page_content) >= threshold
+            for item in selected
+        ):
+            continue
+        selected.append(best)
+        counts[best_document] += 1
+        if len(selected) >= RAG_MAX_CHUNKS:
+            break
+    return selected
+
+
+def _normalized_document_text(documents: list[Document]) -> str:
+    return " ".join(_tokenize(" ".join(doc.page_content for doc in documents)))
+
+
+def _shingle_set(text: str, size: int = 5) -> set[tuple[str, ...]]:
+    tokens = text.split()
+    return {tuple(tokens[index:index + size]) for index in range(max(1, len(tokens) - size + 1))} if tokens else set()
+
+
+def detect_document_duplicate(incoming: str, existing: list[tuple[str, str, str]]) -> dict[str, Any]:
+    incoming_shingles = _shingle_set(incoming)
+    best: dict[str, Any] = {"similar_document_id": None, "similar_filename": None, "overlap_ratio": 0.0, "duplicate_status": "none"}
+    for document_id, filename, text in existing:
+        other = _shingle_set(text)
+        union = incoming_shingles | other
+        ratio = len(incoming_shingles & other) / len(union) if union else 0.0
+        if ratio > best["overlap_ratio"]:
+            best.update(similar_document_id=document_id, similar_filename=filename, overlap_ratio=ratio)
+    ratio = best["overlap_ratio"]
+    if ratio >= float(DOC_DUPLICATE_BLOCK_THRESHOLD):
+        best["duplicate_status"] = "blocked"
+    elif ratio >= float(DOC_DUPLICATE_WARN_THRESHOLD):
+        best["duplicate_status"] = "warning"
+    return best
 
 
 def _near_duplicate_on_page(first: Document, second: Document) -> bool:
@@ -640,7 +713,7 @@ def quiz_document_passages(room_id: str, document_id: str) -> list[str]:
     ]
 
 
-async def ingest(room_id: str, document_id: str, upload: UploadFile) -> tuple[str, int]:
+async def ingest(room_id: str, document_id: str, upload: UploadFile, *, allow_duplicate: bool = False) -> tuple[str, int, dict[str, Any]]:
     filename = Path(upload.filename or "uploaded.pdf").name
     suffix = Path(filename).suffix.lower()
     if suffix not in {".pdf", ".txt", ".md"}:
@@ -676,9 +749,25 @@ async def ingest(room_id: str, document_id: str, upload: UploadFile) -> tuple[st
         if not chunks:
             raise HTTPException(status_code=422, detail="No text chunks could be extracted")
         store = _vector_store(room_id)
+        stored = store.get(include=["documents", "metadatas"])
+        grouped: dict[str, dict[str, Any]] = {}
+        for text, metadata in zip(stored.get("documents") or [], stored.get("metadatas") or []):
+            if not isinstance(text, str) or not isinstance(metadata, dict):
+                continue
+            existing_id = str(metadata.get("document_id") or "")
+            if not existing_id or existing_id == document_id:
+                continue
+            entry = grouped.setdefault(existing_id, {"filename": str(metadata.get("filename") or "Unknown source"), "texts": []})
+            entry["texts"].append(text)
+        duplicate = detect_document_duplicate(
+            _normalized_document_text(loaded),
+            [(existing_id, value["filename"], _normalized_document_text([Document(page_content=text) for text in value["texts"]])) for existing_id, value in grouped.items()],
+        )
+        if duplicate["duplicate_status"] == "blocked" and not allow_duplicate:
+            return filename, 0, duplicate
         store.add_documents(chunks)
         _clear_bm25_index(room_id)
-        return filename, len(chunks)
+        return filename, len(chunks), duplicate
     finally:
         filesystem_path.unlink(missing_ok=True)
 
@@ -1026,6 +1115,7 @@ async def stream_answer(
                 "an answer, or the question is outside their scope, clearly abstain and say the materials "
                 "do not provide the answer. Cite supported factual claims inline using [filename, p. N] "
                 "from the retrieved passage metadata; never invent citations. "
+                "If two retrieved documents make conflicting or differing claims about the same concept, explicitly note the difference and cite both sources. "
                 "Answer the full question using every relevant retrieved passage. When distinct pages "
                 "provide separate parts of an answer, explain each relevant part and cite each supporting "
                 "page; do not omit a relevant passage or cite an unrelated one. "

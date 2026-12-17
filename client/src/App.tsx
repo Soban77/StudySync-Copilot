@@ -8,8 +8,8 @@ import {
   Info, LoaderCircle, LogOut, Menu, MessageCircle, Plus, Send, Settings2, Sparkles,
   Trash2, UserPlus, Users, X,
 } from "lucide-react";
-import { API_URL, api, apiRequest, catchMeUp, getRoomRecap, getToken, setUnauthorizedHandler } from "./api";
-import type { CatchUpRecap, Message, MessageType, PageAnchor, Room, RoomRecap, User } from "./types";
+import { API_URL, api, apiRequest, catchMeUp, getRoomRecap, getToken, setUnauthorizedHandler, uploadRoomDocument } from "./api";
+import type { CatchUpRecap, DocumentUploadResult, Message, MessageType, PageAnchor, Room, RoomRecap, User } from "./types";
 import ConfirmationModal from "./ConfirmationModal";
 import QuizInterface from "./QuizInterface";
 import type {
@@ -201,6 +201,8 @@ export default function App() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [documentsLoading, setDocumentsLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadFeedback, setUploadFeedback] = useState("");
+  const [duplicateFileOverride, setDuplicateFileOverride] = useState<File | null>(null);
   const [sending, setSending] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
   const [hasStreamingToken, setHasStreamingToken] = useState(false);
@@ -880,27 +882,33 @@ export default function App() {
     window.setTimeout(() => setHighlightedCheckTurn((current) => current === questionTurnId ? null : current), 1800);
   }
 
-  async function uploadDocument(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
+  async function uploadDocument(event: ChangeEvent<HTMLInputElement> | undefined, allowDuplicate = false, overrideFile?: File) {
+    const file = overrideFile ?? event?.target.files?.[0];
     if (!file || !activeRoom) return;
-    const form = new FormData();
-    form.append("file", file);
     setUploading(true);
+    setUploadFeedback("");
     try {
-      const response = await apiRequest(`/api/rooms/${activeRoom.id}/documents`, {
-        method: "POST",
-        body: form,
-      });
-      const result = await response.json() as RoomDocument & { error?: string; detail?: string };
-      if (!response.ok) throw new Error(result.error ?? result.detail ?? "Document upload failed");
+      const response = await uploadRoomDocument(activeRoom.id, file, allowDuplicate);
+      const result = await response.json() as DocumentUploadResult & { error?: string; detail?: string };
+      if (!response.ok) {
+        if (response.status === 409) {
+          setDuplicateFileOverride(file);
+          setUploadFeedback(`Shares ~${Math.round((result.overlapRatio ?? 0) * 100)}% content with ${result.similarFilename ?? "an existing document"}. Upload again with duplicate override if intentional.`);
+          return;
+        }
+        throw new Error(result.error ?? result.detail ?? "Document upload failed");
+      }
       setDocuments((current) => current.some((document) => document.id === result.id) ? current : [result, ...current]);
       setSelectedDocumentId(result.id);
-      setNotice(`${file.name} is ready for the AI copilot.`);
+      if (result.duplicateStatus === "warning") {
+        setUploadFeedback(`Shares ~${Math.round((result.overlapRatio ?? 0) * 100)}% content with ${result.similarFilename ?? "another room document"}.`);
+      } else setNotice(`${file.name} is ready for the AI copilot.`);
+      setDuplicateFileOverride(null);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Document upload failed");
     } finally {
       setUploading(false);
-      event.target.value = "";
+      if (event) event.target.value = "";
     }
   }
 
@@ -1294,12 +1302,13 @@ export default function App() {
         <section className="document-pane">
           <div className="pane-heading"><div><span className="eyebrow">COURSE MATERIAL</span><h2>Lecture notes</h2></div><div className="document-actions"><button className="icon-button quiz-trigger" title="Create a whole-document quiz" onClick={() => { if (activeRoom && selectedDocumentId && user) setQuizOffer({ roomId: activeRoom.id, userId: user.id, documentId: selectedDocumentId, mode: "general", reason: "requested" }); }} disabled={!activeRoom || !selectedDocumentId}><CircleHelp size={16} /></button><button className="icon-button" title="Upload document (room admins)" onClick={() => uploadRef.current?.click()} disabled={!activeRoom || roomMembership?.role !== "ADMIN" || uploading}>{uploading ? <LoaderCircle className="spin" size={17} /> : <Plus size={17} />}</button><input ref={uploadRef} type="file" accept=".pdf,.txt,.md" hidden onChange={uploadDocument} /></div></div>
           {uploading && <div className="upload-progress"><LoaderCircle className="spin" size={15} /> Uploading and indexing course material...</div>}
+          {uploadFeedback && <div className="upload-duplicate-feedback" role="status">{uploadFeedback}{duplicateFileOverride && <button type="button" disabled={uploading} onClick={() => { const file = duplicateFileOverride; setDuplicateFileOverride(null); void uploadDocument(undefined, true, file); }}>Upload anyway</button>}</div>}
           <div className="document-card">
             {selectedDocumentId && documentUrl ? <iframe className="document-preview" src={documentUrl} title={documents.find((document) => document.id === selectedDocumentId)?.filename ?? "Course material"} /> : <div className="document-cover"><div className="cover-orb" /><div className="cover-tag">WEEK 04 · LECTURE</div><div className="cover-title">The science<br />of learning</div><div className="cover-rule" /><div className="cover-subtitle">Memory, focus & the brain</div><div className="cover-footer">STUDYSPACE COURSE MATERIALS</div></div>}
             <div className="document-meta"><div className="file-icon"><FileText size={17} /></div><div><strong>{documents.find((document) => document.id === selectedDocumentId)?.filename ?? "Lecture notes"}</strong><span>{selectedDocumentId ? "Room course material" : "Study materials appear here"}</span></div><button className="subtle-icon" aria-label="Document options"><ChevronDown size={15} /></button></div>
           </div>
           <div className="materials-title">IN THIS ROOM <span>{documents.length}</span></div>
-          {documentsLoading ? <div className="loading-inline"><LoaderCircle className="spin" size={15} /> Loading course materials...</div> : documents.length ? <div className="uploaded-documents">{documents.map((document) => <div className="uploaded-document-row" key={document.id}><button className={`uploaded-document ${selectedDocumentId === document.id ? "document-selected" : ""}`} onClick={() => setSelectedDocumentId(document.id)}><div className="file-icon"><FileText size={15} /></div><div><strong>{document.filename}</strong><span>Added {new Date(document.createdAt).toLocaleDateString()}</span></div></button>{roomMembership?.role === "ADMIN" && <button className="subtle-icon delete-document" onClick={() => confirmDeleteDocument(document)} aria-label={`Delete ${document.filename}`} title="Delete course material"><Trash2 size={14} /></button>}</div>)}</div> : <div className="no-materials"><FileText size={20} /><span>Shared files will show up here</span></div>}
+          {documentsLoading ? <div className="loading-inline"><LoaderCircle className="spin" size={15} /> Loading course materials...</div> : documents.length ? <div className="uploaded-documents">{documents.map((document) => { const duplicateName = documents.filter((item) => item.filename === document.filename).length > 1; return <div className="uploaded-document-row" key={document.id}><button className={`uploaded-document ${selectedDocumentId === document.id ? "document-selected" : ""}`} onClick={() => setSelectedDocumentId(document.id)}><div className="file-icon"><FileText size={15} /></div><div><strong>{document.filename}{duplicateName ? ` #${document.id.slice(-4)}` : ""}</strong><span>Added {new Date(document.createdAt).toLocaleDateString()}</span></div></button>{roomMembership?.role === "ADMIN" && <button className="subtle-icon delete-document" onClick={() => confirmDeleteDocument(document)} aria-label={`Delete ${document.filename}`} title="Delete course material"><Trash2 size={14} /></button>}</div>; })}</div> : <div className="no-materials"><FileText size={20} /><span>Shared files will show up here</span></div>}
           <div className="document-footer"><span className="secure-icon"><Check size={12} /></span> Your materials are private to this room</div>
         </section>
 

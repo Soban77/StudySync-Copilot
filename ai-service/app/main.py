@@ -122,10 +122,11 @@ async def health():
 async def ingest_document(
     room_id: str = Form(min_length=1, max_length=128),
     document_id: str = Form(min_length=1, max_length=128),
+    allow_duplicate: bool = Form(default=False),
     file: UploadFile = File(...),
 ):
-    filename, chunks = await ingest(room_id, document_id, file)
-    return IngestResponse(document_id=document_id, filename=filename, chunks=chunks)
+    result = await ingest(room_id, document_id, file, allow_duplicate=allow_duplicate)
+    return IngestResponse(document_id=document_id, filename=result[0], chunks=result[1], **result[2])
 
 
 @app.post("/delete-document", dependencies=[Depends(require_service_key)])

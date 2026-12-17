@@ -386,6 +386,50 @@ class RagHardeningTests(unittest.TestCase):
             }]},
         )
 
+
+class MultiPdfDiversityTests(unittest.TestCase):
+    def test_document_cap_and_mmr_preserve_a_relevant_second_pdf(self) -> None:
+        first = document(page=1)
+        first.metadata.update(document_id="doc-a", filename="large.pdf")
+        duplicate = SimpleNamespace(metadata={"document_id": "doc-a", "filename": "large.pdf", "page": 2}, page_content=first.page_content)
+        second = SimpleNamespace(metadata={"document_id": "doc-b", "filename": "small.pdf", "page": 1}, page_content="A bounded context defines explicit ownership and separates domain responsibilities.")
+        candidates = [
+            {"document": first, "rrf_score": 1.0},
+            {"document": duplicate, "rrf_score": 0.99},
+            {"document": second, "rrf_score": 0.90},
+        ]
+        with (
+            patch("app.rag.RAG_ENABLE_MMR", True),
+            patch("app.rag.RAG_MMR_LAMBDA", "0.75"),
+            patch("app.rag.RAG_DEDUP_SIMILARITY_THRESHOLD", "0.90"),
+            patch("app.rag.RAG_MAX_CHUNKS_PER_DOC", "1"),
+            patch("app.rag.RAG_MAX_CHUNKS", 2),
+        ):
+            selected = rag._diversify_candidates(candidates)
+        self.assertEqual([item["document"].metadata["document_id"] for item in selected], ["doc-a", "doc-b"])
+
+    def test_duplicate_document_status_none_warning_and_blocked(self) -> None:
+        base = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu"
+        with (
+            patch("app.rag.DOC_DUPLICATE_WARN_THRESHOLD", "0.40"),
+            patch("app.rag.DOC_DUPLICATE_BLOCK_THRESHOLD", "0.80"),
+        ):
+            none = rag.detect_document_duplicate("completely unrelated words live here today", [("doc-old", "old.pdf", base)])
+            warning = rag.detect_document_duplicate("alpha beta gamma delta epsilon zeta eta theta new words", [("doc-old", "old.pdf", base)])
+            blocked = rag.detect_document_duplicate(base, [("doc-old", "old.pdf", base)])
+        self.assertEqual(none["duplicate_status"], "none")
+        self.assertEqual(warning["duplicate_status"], "warning")
+        self.assertEqual(warning["similar_document_id"], "doc-old")
+        self.assertEqual(blocked["duplicate_status"], "blocked")
+
+    def test_cross_pdf_source_anchors_keep_document_ids_distinct(self) -> None:
+        first = SimpleNamespace(metadata={"document_id": "doc-a", "filename": "same.pdf", "page": 1}, page_content="Shared concept passage.")
+        second = SimpleNamespace(metadata={"document_id": "doc-b", "filename": "same.pdf", "page": 1}, page_content="Shared concept passage.")
+        anchors = rag._build_page_anchors([first, second], {})
+        self.assertEqual(len(anchors), 2)
+        self.assertEqual({anchor["document_id"] for anchor in anchors}, {"doc-a", "doc-b"})
+        self.assertEqual({anchor["anchor_id"] for anchor in anchors}, {"doc-a:1", "doc-b:1"})
+
     def test_supplementary_explanation_is_separate_from_primary_rag_answer(self) -> None:
         store = Mock()
         store.similarity_search_with_score.return_value = [(document(), 0.2)]

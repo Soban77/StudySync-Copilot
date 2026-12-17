@@ -17,6 +17,26 @@ const upload = multer({
   limits: { fileSize: 15 * 1024 * 1024, files: 1 },
 });
 
+export function duplicateUploadConflict(input: {
+  duplicateStatus?: string;
+  allowDuplicate: boolean;
+  similarFilename?: string | null;
+  overlapRatio?: number;
+}) {
+  return input.duplicateStatus === "blocked" && !input.allowDuplicate
+    ? {
+        status: 409,
+        body: {
+          error: "A near-duplicate document is already indexed in this room.",
+          similarDocumentId: null,
+          similarFilename: input.similarFilename ?? null,
+          overlapRatio: input.overlapRatio ?? 0,
+          duplicateStatus: "blocked",
+        },
+      }
+    : null;
+}
+
 documentsRouter.post("/:roomId/documents", requireAuth, upload.single("file"), async (req, res, next) => {
   try {
     const membership = await requireMembership(req.user!.id, req.params.roomId);
@@ -30,10 +50,12 @@ documentsRouter.post("/:roomId/documents", requireAuth, upload.single("file"), a
     if (!mimeType) throw new HttpError(415, "Only PDF, TXT, and Markdown documents are supported");
     const filename = req.file.originalname.replace(/[\\/]/g, "_").slice(0, 255);
     const documentId = randomUUID();
+    const allowDuplicate = req.body?.allowDuplicate === "true" || req.body?.allowDuplicate === true;
 
     const body = new FormData();
     body.append("room_id", req.params.roomId);
     body.append("document_id", documentId);
+    body.append("allow_duplicate", String(allowDuplicate));
     body.append(
       "file",
       new Blob([Uint8Array.from(req.file.buffer)], { type: mimeType }),
@@ -47,6 +69,28 @@ documentsRouter.post("/:roomId/documents", requireAuth, upload.single("file"), a
     if (!response.ok) {
       const detail = await response.text();
       throw new HttpError(response.status, detail || "Document ingestion failed");
+    }
+    const ingestion = await response.json() as {
+      duplicate_status?: "none" | "warning" | "blocked";
+      similar_document_id?: string | null;
+      similar_filename?: string | null;
+      overlap_ratio?: number;
+    };
+    const duplicateMetadata = {
+      similarDocumentId: ingestion.similar_document_id ?? null,
+      similarFilename: ingestion.similar_filename ?? null,
+      overlapRatio: ingestion.overlap_ratio ?? 0,
+      duplicateStatus: ingestion.duplicate_status ?? "none",
+    };
+    const conflict = duplicateUploadConflict({
+      duplicateStatus: duplicateMetadata.duplicateStatus,
+      allowDuplicate,
+      similarFilename: duplicateMetadata.similarFilename,
+      overlapRatio: duplicateMetadata.overlapRatio,
+    });
+    if (conflict) {
+      res.status(conflict.status).json({ ...conflict.body, similarDocumentId: duplicateMetadata.similarDocumentId });
+      return;
     }
     const document = await persistIngestedDocument({
       roomId: req.params.roomId,
@@ -78,7 +122,7 @@ documentsRouter.post("/:roomId/documents", requireAuth, upload.single("file"), a
       },
     });
     emitRoomEvent(req.params.roomId, "document-added", document);
-    res.status(201).json(document);
+    res.status(201).json({ ...document, ...duplicateMetadata });
   } catch (error) {
     next(error);
   }

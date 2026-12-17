@@ -27,6 +27,10 @@ class IngestResponse(BaseModel):
     document_id: str
     filename: str
     chunks: int
+    similar_document_id: str | None = None
+    similar_filename: str | None = None
+    overlap_ratio: float = 0.0
+    duplicate_status: str = "none"
 
 
 class DeleteDocumentRequest(BaseModel):

@@ -71,4 +71,11 @@ export function catchMeUp(roomId: string) {
   });
 }
 
+export async function uploadRoomDocument(roomId: string, file: File, allowDuplicate = false) {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("allowDuplicate", String(allowDuplicate));
+  return apiRequest(`/api/rooms/${encodeURIComponent(roomId)}/documents`, { method: "POST", body: form });
+}
+
 export { API_URL };

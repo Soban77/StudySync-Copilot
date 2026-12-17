@@ -17,6 +17,16 @@ export type PageAnchor = {
   section?: string;
   snippet?: string;
 };
+export type DocumentUploadResult = {
+  id: string;
+  filename: string;
+  mimeType: string;
+  createdAt: string;
+  similarDocumentId?: string | null;
+  similarFilename?: string | null;
+  overlapRatio?: number;
+  duplicateStatus?: "none" | "warning" | "blocked";
+};
 export type Message = {
   id: string;
   roomId: string;
