@@ -4,23 +4,26 @@ import { io, type Socket } from "socket.io-client";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
-  Bell, BookOpen, Bot, Check, ChevronDown, CircleHelp, Copy, FileText, GraduationCap,
+  Bell, BookOpen, Bot, Check, ChevronDown, CircleHelp, Coins, Copy, FileText, GraduationCap,
   Info, LoaderCircle, LogOut, Menu, MessageCircle, Plus, Send, Settings2, Sparkles,
   Trash2, UserPlus, Users, X,
 } from "lucide-react";
-import { API_URL, api, apiRequest, catchMeUp, getRoomRecap, getToken, setUnauthorizedHandler, uploadRoomDocument } from "./api";
-import type { CatchUpRecap, DocumentUploadResult, Message, MessageType, PageAnchor, Room, RoomRecap, User } from "./types";
+import { API_URL, ApiError, api, apiRequest, catchMeUp, getRoomRecap, getToken, setUnauthorizedHandler, uploadRoomDocument } from "./api";
+import type { CatchUpRecap, DocumentIndexReadiness, DocumentUploadResult, Message, MessageType, PageAnchor, Room, RoomRecap, User } from "./types";
+import { canChooseDocumentQuizDifficulty, quizReadinessFromConflict } from "./quiz-readiness";
 import ConfirmationModal from "./ConfirmationModal";
 import QuizInterface from "./QuizInterface";
+import AdminUsageDashboard from "./AdminUsageDashboard";
 import type {
   QuizAttempt,
   QuizOffer,
   QuizOption,
   QuizReviewItem,
+  RoomUsage,
 } from "./types";
 
 type Membership = { room: Room; role: "ADMIN" | "STUDENT" };
-type RoomDocument = { id: string; filename: string; mimeType: string; createdAt: string };
+type RoomDocument = { id: string; filename: string; mimeType: string; createdAt: string; status: DocumentIndexReadiness["status"]; chunkCount: number };
 type RoomInvite = {
   id: string;
   roomId: string;
@@ -43,7 +46,8 @@ type UnderstandingEvent = {
   requestId?: string;
   roomId?: string;
   userId?: string;
-  action?: "answer" | "clarification" | "skipped" | "in_progress" | "persistence_error";
+  action?: "answer" | "reveal_answer" | "clarification" | "skipped" | "in_progress" | "persistence_error";
+  status?: string;
   cross_question?: string | null;
   pending_check_error?: string;
   understanding_status?: UnderstandingStatus;
@@ -88,7 +92,7 @@ function PageAnchorBadges({
 }) {
   if (!anchors.length) {
     return sourceStatus === "supplementary_only"
-      ? <div className="page-anchor-list"><span className="page-anchor-unbacked">Supplementary explanation · not sourced from PDF pages</span></div>
+      ? <div className="page-anchor-list"><span className="page-anchor-unbacked">Outside uploaded PDF · supplementary explanation</span></div>
       : null;
   }
   return (
@@ -190,6 +194,9 @@ export default function App() {
   const [quizOffer, setQuizOffer] = useState<QuizOffer | null>(null);
   const [activeQuiz, setActiveQuiz] = useState<QuizAttempt | null>(null);
   const [quizBusy, setQuizBusy] = useState(false);
+  const [quizError, setQuizError] = useState("");
+  const [quizIndexTimedOut, setQuizIndexTimedOut] = useState(false);
+  const [quizStatusCheckVersion, setQuizStatusCheckVersion] = useState(0);
   const [privateClarifications, setPrivateClarifications] = useState<PrivateClarification[]>([]);
   const [forceBeyondPdf, setForceBeyondPdf] = useState(false);
   const [typing, setTyping] = useState<string | null>(null);
@@ -233,6 +240,12 @@ export default function App() {
   const [showCopilot, setShowCopilot] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
   const [dark, setDark] = useState(true);
+  const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
+  const [adminDashboardOpen, setAdminDashboardOpen] = useState(window.location.pathname === "/admin/usage");
+  const [showRoomUsage, setShowRoomUsage] = useState(false);
+  const [roomUsage, setRoomUsage] = useState<RoomUsage | null>(null);
+  const [roomUsageLoading, setRoomUsageLoading] = useState(false);
+  const [roomUsageError, setRoomUsageError] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
   const uploadRef = useRef<HTMLInputElement>(null);
   const notesTimer = useRef<number | undefined>(undefined);
@@ -240,6 +253,50 @@ export default function App() {
   const activeAiRequestRef = useRef<string | null>(null);
   const socketRef = useRef<Socket | null>(null);
   const roomMembership = useMemo(() => memberships.find(({ room }) => room.id === activeRoom?.id), [memberships, activeRoom]);
+  const visibleQuizOffer = quizOffer?.roomId === activeRoom?.id ? quizOffer : null;
+  const offeredDocument = visibleQuizOffer?.documentId
+    ? documents.find((document) => document.id === visibleQuizOffer.documentId)
+    : undefined;
+  const quizDocumentStatus = offeredDocument?.status ?? "indexing";
+  const quizDocumentChunkCount = offeredDocument?.chunkCount ?? 0;
+  const quizDifficultyReady = canChooseDocumentQuizDifficulty(quizDocumentStatus, quizDocumentChunkCount);
+
+  useEffect(() => {
+    const roomId = visibleQuizOffer?.roomId;
+    const documentId = visibleQuizOffer?.documentId;
+    if (!roomId || !documentId || visibleQuizOffer?.mode === "followup" || visibleQuizOffer?.attemptId || quizDocumentStatus !== "indexing") return;
+    let active = true;
+    let timer: number | undefined;
+    const startedAt = Date.now();
+    const poll = async () => {
+      if (!active) return;
+      if (Date.now() - startedAt >= 60_000) {
+        setQuizIndexTimedOut(true);
+        return;
+      }
+      try {
+        const readiness = await api<DocumentIndexReadiness>(
+          `/api/rooms/${encodeURIComponent(roomId)}/documents/${encodeURIComponent(documentId)}/status`,
+        );
+        if (!active) return;
+        setDocuments((current) => current.map((document) => document.id === documentId
+          ? { ...document, status: readiness.status, chunkCount: readiness.chunkCount }
+          : document));
+        if (readiness.status !== "indexing") {
+          setQuizIndexTimedOut(false);
+          return;
+        }
+      } catch {
+        // Transient status-service errors keep the card in its safe, locked state.
+      }
+      if (active) timer = window.setTimeout(poll, 2500);
+    };
+    timer = window.setTimeout(poll, 0);
+    return () => {
+      active = false;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [visibleQuizOffer?.roomId, visibleQuizOffer?.documentId, visibleQuizOffer?.mode, visibleQuizOffer?.attemptId, quizDocumentStatus, quizStatusCheckVersion]);
 
   function clearSession(message = "") {
     socketRef.current?.disconnect();
@@ -276,6 +333,10 @@ export default function App() {
     setIsStreaming(false);
     setHasStreamingToken(false);
     setForceBeyondPdf(false);
+    setIsAdmin(null);
+    setAdminDashboardOpen(false);
+    setShowRoomUsage(false);
+    setRoomUsage(null);
     setQuizBusy(false);
     setSending(false);
     setRoomsLoading(false);
@@ -315,10 +376,23 @@ export default function App() {
 
   useEffect(() => {
     activeRoomRef.current = activeRoom;
-    if (activeRoom) {
+    if (activeRoom && !adminDashboardOpen) {
       window.history.replaceState(null, "", `/rooms/${encodeURIComponent(activeRoom.id)}`);
     }
-  }, [activeRoom]);
+  }, [activeRoom, adminDashboardOpen]);
+
+  useEffect(() => {
+    if (!token) {
+      setIsAdmin(null);
+      return;
+    }
+    let cancelled = false;
+    setIsAdmin(null);
+    api<{ isAdmin: boolean }>("/api/admin/usage/access")
+      .then((access) => { if (!cancelled) setIsAdmin(access.isAdmin); })
+      .catch(() => { if (!cancelled) setIsAdmin(false); });
+    return () => { cancelled = true; };
+  }, [token]);
 
   useEffect(() => {
     const closeCopilotOnSmallScreens = () => {
@@ -859,6 +933,36 @@ export default function App() {
     }
   }
 
+  async function toggleRoomUsage() {
+    if (!activeRoom || !isAdmin) return;
+    if (showRoomUsage) {
+      setShowRoomUsage(false);
+      return;
+    }
+    setShowRoomUsage(true);
+    setRoomUsageLoading(true);
+    setRoomUsageError("");
+    try {
+      setRoomUsage(await api<RoomUsage>(`/api/rooms/${encodeURIComponent(activeRoom.id)}/usage`));
+    } catch (error) {
+      setRoomUsageError(error instanceof Error ? error.message : "Room usage could not be loaded.");
+      setRoomUsage(null);
+    } finally {
+      setRoomUsageLoading(false);
+    }
+  }
+
+  function openUsageDashboard() {
+    setShowRoomUsage(false);
+    setAdminDashboardOpen(true);
+    window.history.pushState(null, "", "/admin/usage");
+  }
+
+  function closeUsageDashboard() {
+    setAdminDashboardOpen(false);
+    window.history.replaceState(null, "", activeRoom ? `/rooms/${encodeURIComponent(activeRoom.id)}` : "/");
+  }
+
   async function generateCatchUp() {
     if (!activeRoom || catchUpLoading) return;
     setCatchUpLoading(true);
@@ -999,6 +1103,11 @@ export default function App() {
   async function startOfferedQuiz(difficulty?: "easy" | "medium" | "hard", questionCount?: 1 | 2 | 3) {
     if (!quizOffer || !activeRoom || quizOffer.roomId !== activeRoom.id || quizBusy) return;
     setQuizBusy(true);
+    setQuizError("");
+    if (!quizOffer.attemptId && !quizDifficultyReady) {
+      setQuizBusy(false);
+      return;
+    }
     try {
       let attempt: QuizAttempt;
       if (quizOffer.attemptId && quizOffer.quizId) {
@@ -1026,10 +1135,34 @@ export default function App() {
       setQuizOffer(null);
       setActiveQuiz(attempt);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "The quiz could not be opened.");
+      if (error instanceof ApiError) {
+        const payload = error.payload as { documentStatus?: DocumentIndexReadiness["status"]; chunkCount?: number } | undefined;
+        const reportedReadiness = quizReadinessFromConflict(error.status, payload?.documentStatus);
+        const readiness = reportedReadiness === "ready" && (payload?.chunkCount ?? 0) < 1
+          ? "indexing"
+          : reportedReadiness;
+        if (readiness && quizOffer.documentId) {
+          setDocuments((current) => current.map((document) => document.id === quizOffer.documentId
+            ? { ...document, status: readiness, chunkCount: payload?.chunkCount ?? 0 }
+            : document));
+          setQuizIndexTimedOut(false);
+          setQuizError("");
+          return;
+        }
+      }
+      setQuizError(error instanceof Error ? error.message : "The quiz could not be opened. Check that the selected PDF finished indexing, then retry.");
     } finally {
       setQuizBusy(false);
     }
+  }
+
+  function checkDocumentQuizStatus() {
+    if (!visibleQuizOffer?.documentId) return;
+    setQuizIndexTimedOut(false);
+    setDocuments((current) => current.map((document) => document.id === visibleQuizOffer.documentId
+      ? { ...document, status: "indexing", chunkCount: 0 }
+      : document));
+    setQuizStatusCheckVersion((version) => version + 1);
   }
 
   async function dismissQuizOffer() {
@@ -1102,6 +1235,8 @@ export default function App() {
       selectedDocumentId
       && /\b(?:quiz me|quizzed on|test me|make (?:me )?(?:a )?quiz|generate (?:a )?quiz|mcq|multiple.choice questions|quiz on (?:the )?(?:pdf|document|material|topic|course|this))\b/i.test(prompt)
     ) {
+      setQuizError("");
+      setQuizIndexTimedOut(false);
       setQuizOffer({
         roomId: activeRoom.id,
         userId: user?.id ?? "",
@@ -1246,8 +1381,12 @@ export default function App() {
     }).catch((error: Error) => setNotice(error.message)).finally(() => setIsStreaming(false));
   }
 
-  const visibleQuizOffer = quizOffer?.roomId === activeRoom?.id ? quizOffer : null;
   if (!token) return <AuthScreen mode={authMode} setMode={setAuthMode} onSubmit={authenticate} error={authError} busy={busy} />;
+  if (adminDashboardOpen) {
+    if (isAdmin === null) return <main className="usage-dashboard"><div className="usage-loading"><LoaderCircle className="spin" size={18} /> Checking administrator access…</div></main>;
+    if (!isAdmin) return <main className="usage-dashboard"><div className="usage-error" role="alert">Administrator access is required to view usage.</div><button className="usage-back" onClick={closeUsageDashboard}><ChevronDown size={16} /> Back to StudySpace</button></main>;
+    return <main className="app-shell theme-light"><AdminUsageDashboard onBack={closeUsageDashboard} /></main>;
+  }
 
   return (
     <main className={`app-shell ${dark ? "theme-dark" : "theme-light"}`}>
@@ -1300,7 +1439,7 @@ export default function App() {
         </aside>
 
         <section className="document-pane">
-          <div className="pane-heading"><div><span className="eyebrow">COURSE MATERIAL</span><h2>Lecture notes</h2></div><div className="document-actions"><button className="icon-button quiz-trigger" title="Create a whole-document quiz" onClick={() => { if (activeRoom && selectedDocumentId && user) setQuizOffer({ roomId: activeRoom.id, userId: user.id, documentId: selectedDocumentId, mode: "general", reason: "requested" }); }} disabled={!activeRoom || !selectedDocumentId}><CircleHelp size={16} /></button><button className="icon-button" title="Upload document (room admins)" onClick={() => uploadRef.current?.click()} disabled={!activeRoom || roomMembership?.role !== "ADMIN" || uploading}>{uploading ? <LoaderCircle className="spin" size={17} /> : <Plus size={17} />}</button><input ref={uploadRef} type="file" accept=".pdf,.txt,.md" hidden onChange={uploadDocument} /></div></div>
+          <div className="pane-heading"><div><span className="eyebrow">COURSE MATERIAL</span><h2>Lecture notes</h2></div><div className="document-actions"><button className="icon-button quiz-trigger" title="Create a whole-document quiz" onClick={() => { if (activeRoom && selectedDocumentId && user) { setQuizError(""); setQuizIndexTimedOut(false); setQuizOffer({ roomId: activeRoom.id, userId: user.id, documentId: selectedDocumentId, mode: "general", reason: "requested" }); } }} disabled={!activeRoom || !selectedDocumentId}><CircleHelp size={16} /></button><button className="icon-button" title="Upload document (room admins)" onClick={() => uploadRef.current?.click()} disabled={!activeRoom || roomMembership?.role !== "ADMIN" || uploading}>{uploading ? <LoaderCircle className="spin" size={17} /> : <Plus size={17} />}</button><input ref={uploadRef} type="file" accept=".pdf,.txt,.md" hidden onChange={uploadDocument} /></div></div>
           {uploading && <div className="upload-progress"><LoaderCircle className="spin" size={15} /> Uploading and indexing course material...</div>}
           {uploadFeedback && <div className="upload-duplicate-feedback" role="status">{uploadFeedback}{duplicateFileOverride && <button type="button" disabled={uploading} onClick={() => { const file = duplicateFileOverride; setDuplicateFileOverride(null); void uploadDocument(undefined, true, file); }}>Upload anyway</button>}</div>}
           <div className="document-card">
@@ -1313,7 +1452,8 @@ export default function App() {
         </section>
 
         <section className="chat-pane">
-          <div className="chat-header"><div className="chat-title-wrap"><button className="mobile-menu icon-button" aria-label="Open rooms" onClick={() => setMenuOpen((v) => !v)}><Menu size={18} /></button><div><h1>{activeRoom?.name ?? "Welcome to Studyspace"}</h1><p><span className="online-dot" /> {members.length} studying now <span className="header-divider">·</span> Focus room</p></div></div><div className="chat-controls">{activeRoom && <button className={`icon-button ${showRecap ? "active-control" : ""}`} title="Room recap and catch me up" aria-label="Room recap and catch me up" onClick={openRecap}><BookOpen size={17} /></button>}{activeRoom && <button className="icon-button" title="Room details and share link" aria-label="Room details and share link" onClick={() => setShowRoomDetails(true)}><Info size={17} /></button>}<button className={`icon-button ${showNotes ? "active-control" : ""}`} title="Collaborative room notes" onClick={() => setShowNotes((value) => !value)}><FileText size={17} /></button><button className="member-count" onClick={() => setShowMembers((v) => !v)}><Users size={15} /> {members.length} <div className="avatar-stack">{members.slice(0, 3).map((person, index) => <span className={`avatar-stack-item color-${index}`} key={person.id}>{person.name.slice(0, 1).toUpperCase()}</span>)}</div></button><button className={`icon-button ${showCopilot ? "active-control" : ""}`} onClick={() => setShowCopilot((v) => !v)} title="Toggle AI copilot"><Bot size={18} /></button></div></div>
+          <div className="chat-header"><div className="chat-title-wrap"><button className="mobile-menu icon-button" aria-label="Open rooms" onClick={() => setMenuOpen((v) => !v)}><Menu size={18} /></button><div><h1>{activeRoom?.name ?? "Welcome to Studyspace"}</h1><p><span className="online-dot" /> {members.length} studying now <span className="header-divider">·</span> Focus room</p></div></div><div className="chat-controls">{activeRoom && isAdmin && <button className={`icon-button ${showRoomUsage ? "active-control" : ""}`} title="Token usage" aria-label="Token usage" onClick={() => void toggleRoomUsage()}><Coins size={17} /></button>}{activeRoom && <button className={`icon-button ${showRecap ? "active-control" : ""}`} title="Room recap and catch me up" aria-label="Room recap and catch me up" onClick={openRecap}><BookOpen size={17} /></button>}{activeRoom && <button className="icon-button" title="Room details and share link" aria-label="Room details and share link" onClick={() => setShowRoomDetails(true)}><Info size={17} /></button>}<button className={`icon-button ${showNotes ? "active-control" : ""}`} title="Collaborative room notes" onClick={() => setShowNotes((value) => !value)}><FileText size={17} /></button><button className="member-count" onClick={() => setShowMembers((v) => !v)}><Users size={15} /> {members.length} <div className="avatar-stack">{members.slice(0, 3).map((person, index) => <span className={`avatar-stack-item color-${index}`} key={person.id}>{person.name.slice(0, 1).toUpperCase()}</span>)}</div></button><button className={`icon-button ${showCopilot ? "active-control" : ""}`} onClick={() => setShowCopilot((v) => !v)} title="Toggle AI copilot"><Bot size={18} /></button></div></div>
+          {showRoomUsage && activeRoom && <div className="room-usage-card"><div className="room-usage-heading"><strong>Token usage · {activeRoom.name}</strong><button className="subtle-icon" onClick={() => setShowRoomUsage(false)} aria-label="Close token usage"><X size={14} /></button></div>{roomUsageLoading ? <span className="usage-inline"><LoaderCircle className="spin" size={14} /> Loading room totals…</span> : roomUsageError ? <p className="usage-inline-error">{roomUsageError}</p> : roomUsage && <><div className="room-usage-stats"><span><small>Input</small><b>{roomUsage.totals.inputTokens.toLocaleString()}</b></span><span><small>Output</small><b>{roomUsage.totals.outputTokens.toLocaleString()}</b></span><span><small>Estimated USD</small><b>${roomUsage.totals.estimatedUsd.toFixed(4)}</b></span></div><button className="room-usage-link" onClick={openUsageDashboard}>Open admin usage dashboard <span>→</span></button></>}</div>}
           {roomMembership && <div className="room-actions">{roomMembership.role === "ADMIN" && <button onClick={() => { setInviteEmail(""); setInviteCandidate(null); setInviteFeedback(""); setInviteSent(false); setShowInviteModal(true); }} title="Invite a registered user"><UserPlus size={14} /> Invite user</button>}<button onClick={confirmRoomExit} title={roomMembership.role === "ADMIN" ? "Delete room" : "Leave room"}><LogOut size={14} /> {roomMembership.role === "ADMIN" ? "Delete room" : "Leave room"}</button>{roomMembership.role === "ADMIN" && <button onClick={confirmClearHistory} title="Clear room chat history"><Trash2 size={14} /> Clear history</button>}</div>}
           <div className="session-banner"><span className="banner-icon"><Sparkles size={15} /></span><span><strong>Make this a focused session.</strong> Share what you’re working on and learn together.</span><button onClick={() => setNotice("Focus session started. You're all set!")}>Start focus <span>→</span></button></div>
           <AnimatePresence>
@@ -1322,6 +1462,7 @@ export default function App() {
                 <strong>{visibleQuizOffer.mode === "followup" ? "A quick quiz is ready" : "Ready to check your document coverage?"}</strong>
                 <span>{visibleQuizOffer.mode === "followup" ? "Choose a 1, 2, or 3 question follow-up quiz, or skip and keep chatting." : visibleQuizOffer.attemptId ? `Your ${visibleQuizOffer.difficulty ?? "document"} quiz is ready when you are.` : visibleQuizOffer.reason === "coverage" ? "You have covered at least 75% of this document in the session." : "Choose a difficulty for a 10-question quiz on this document."}</span>
               </div>
+              {quizError && <p className="quiz-error" role="alert">{quizError}</p>}
               {visibleQuizOffer.mode === "followup" ? (
                 <div className="quiz-difficulty-actions" aria-label="Choose follow-up quiz length">
                   {([1, 2, 3] as const)
@@ -1332,11 +1473,20 @@ export default function App() {
                 <button className="button-primary" disabled={quizBusy} onClick={() => startOfferedQuiz()}>
                   {quizBusy ? <LoaderCircle className="spin" size={14} /> : <Check size={14} />} Take quiz
                 </button>
-              ) : (
+              ) : quizDifficultyReady ? (
                 <div className="quiz-difficulty-actions">
                   {(["easy", "medium", "hard"] as const).map((difficulty) => (
-                    <button key={difficulty} disabled={quizBusy} onClick={() => startOfferedQuiz(difficulty)}>{difficulty}</button>
+                    <button key={difficulty} disabled={quizBusy} onClick={() => startOfferedQuiz(difficulty)}>{quizBusy ? "Generating…" : difficulty}</button>
                   ))}
+                </div>
+              ) : (
+                <div className="quiz-indexing-state" role="status" aria-live="polite">
+                  {quizIndexTimedOut || quizDocumentStatus === "failed" ? (
+                    <span>{quizDocumentStatus === "failed" ? "PDF indexing failed. Re-upload or re-index this document before starting a quiz." : "Indexing is taking longer than expected. Check again, or re-upload/re-index if it remains unavailable."}</span>
+                  ) : (
+                    <span><LoaderCircle className="spin" size={14} /> Indexing passages... Quiz difficulty will unlock automatically.</span>
+                  )}
+                  <button className="quiz-text-action" onClick={checkDocumentQuizStatus}>Check status</button>
                 </div>
               )}
               <button className="quiz-text-action" disabled={quizBusy} onClick={dismissQuizOffer}>Skip / continue chatting</button>
@@ -1382,7 +1532,7 @@ export default function App() {
                         </div>
                         <div className="message-bubble"><MarkdownContent content={item.content} /></div>
                         {(messageType === "RAG" || messageType === "SUPPLEMENTARY_EXPLANATION") && (
-                          <PageAnchorBadges anchors={pageAnchors} sourceStatus={sourceStatus} />
+                          <PageAnchorBadges anchors={messageType === "SUPPLEMENTARY_EXPLANATION" ? [] : pageAnchors} sourceStatus={messageType === "SUPPLEMENTARY_EXPLANATION" ? "supplementary_only" : sourceStatus} />
                         )}
                       </div>
                     </motion.article>

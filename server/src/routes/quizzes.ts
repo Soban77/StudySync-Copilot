@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireAuth } from "../middleware/auth";
 import { HttpError } from "../middleware/errors";
 import { requireMembership } from "../services/rooms";
+import { randomUUID } from "node:crypto";
 import {
   acceptQuizAttempt,
   canRequestDocumentQuiz,
@@ -23,7 +24,7 @@ const attemptKeySchema = z.object({
   quizId: z.string().uuid(),
 });
 const acceptSchema = attemptKeySchema.extend({ questionCount: z.number().int().min(1).max(3).optional() });
-const generateSchema = z.object({
+export const generateSchema = z.object({
   roomId: z.string().min(1).max(128),
   documentId: z.string().min(1).max(128),
   difficulty: z.enum(["easy", "medium", "hard"]),
@@ -48,7 +49,7 @@ quizzesRouter.post("/generate", async (req, res, next) => {
     if (!await canRequestDocumentQuiz(roomId, documentId)) {
       throw new HttpError(404, "Study document not found in this room");
     }
-    const quiz = await generateGeneralQuiz(roomId, documentId, difficulty);
+    const quiz = await generateGeneralQuiz(roomId, documentId, difficulty, req.user!.id, randomUUID());
     const { offer, attempt } = await createQuizAttempt(
       roomId,
       req.user!.id,

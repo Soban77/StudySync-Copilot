@@ -45,6 +45,28 @@ enum InviteStatus {
   ACCEPTED
 }
 
+enum LlmUsageStage {
+  router
+  fallback
+  query_rewriter
+  answer
+  grader
+  quiz_gen
+  repair
+
+  @@map("llm_usage_stage")
+}
+
+enum LlmUsageStatus {
+  ok
+  repair_retry
+  timeout
+  schema_error
+  aborted
+
+  @@map("llm_usage_status")
+}
+
 model User {
   id           String       @id @default(cuid())
   email        String       @unique
@@ -176,4 +198,39 @@ model RoomInvite {
 
   @@index([userId, status, createdAt])
   @@index([roomId])
+}
+
+model PendingCheck {
+  roomId        String
+  participantId String
+  state         Json
+  expiresAt     Float
+
+  @@id([roomId, participantId])
+  @@map("PendingCheck")
+}
+
+model LlmUsageEvent {
+  id                String         @id @db.Uuid
+  roomId            String         @map("room_id")
+  participantId     String?        @map("participant_id")
+  turnId            String?        @map("turn_id")
+  callId            String         @unique @map("call_id")
+  stage             LlmUsageStage
+  provider          String
+  model             String
+  pricingVersion    String?        @map("pricing_version")
+  status            LlmUsageStatus
+  inputTokens       Int            @map("input_tokens")
+  outputTokens      Int            @map("output_tokens")
+  cachedTokens      Int            @map("cached_tokens")
+  reasoningTokens   Int            @map("reasoning_tokens")
+  providerCostUsd   Decimal?       @map("provider_cost_usd") @db.Decimal(12, 6)
+  estimatedCostUsd  Decimal        @map("estimated_cost_usd") @db.Decimal(12, 6)
+  isEstimated       Boolean        @map("is_estimated")
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([roomId, stage, createdAt])
+  @@index([createdAt])
+  @@map("llm_usage_events")
 }

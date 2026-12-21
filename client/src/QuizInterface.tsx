@@ -94,6 +94,7 @@ export default function QuizInterface({
                   : "Not answered"}</p>
                 <p>Correct answer: {item.correctOption}. {item.options[optionLabels.indexOf(item.correctOption)]}</p>
                 <p className="quiz-explanation"><strong>Explanation:</strong> {item.explanation}</p>
+                {item.page_anchor && <small className="quiz-source-anchor">{item.page_anchor.filename}, p. {item.page_anchor.page}</small>}
               </article>
             ))}
             <button className="button-primary quiz-primary-action" onClick={onClose}>
@@ -113,6 +114,7 @@ export default function QuizInterface({
               <div className="quiz-question-panel">
                 <h3>{currentQuestion.question}</h3>
                 {currentQuestion.beyond_pdf && <span className="supplementary-badge">Beyond the PDF</span>}
+                {currentQuestion.page_anchor && <small className="quiz-source-anchor">{currentQuestion.page_anchor.filename}, p. {currentQuestion.page_anchor.page}</small>}
                 <div className="quiz-options">
                   {currentQuestion.options.map((option, index) => {
                     const label = optionLabels[index];

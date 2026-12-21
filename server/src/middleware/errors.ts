@@ -3,7 +3,7 @@ import { ZodError } from "zod";
 import multer from "multer";
 
 export class HttpError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public details?: Record<string, unknown>) {
     super(message);
   }
 }
@@ -19,7 +19,7 @@ export const errorHandler: ErrorRequestHandler = (
   _next: NextFunction,
 ) => {
   if (error instanceof HttpError) {
-    res.status(error.status).json({ error: error.message });
+    res.status(error.status).json({ error: error.message, ...error.details });
     return;
   }
   if (error instanceof ZodError) {

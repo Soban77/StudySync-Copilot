@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+!.env.*.example
 
 # Local credentials and private key material
 *.pem
@@ -9,10 +10,17 @@
 *.p12
 *.pfx
 *.jks
+*.crt
+*.cer
+*.der
 *.token
 *.tokens
 *.secret
 credentials.json
+credentials*.json
+*credential*.json
+*service-account*.json
+*service_account*.json
 
 # JavaScript dependencies and build output
 node_modules/
@@ -80,6 +88,15 @@ test-output*.dump
 *.test-output.log
 *.test-output.dump
 
+# Logs, scratch files, and temporary exports
+logs/
+*.log
+*.tmp
+*.temp
+*.swp
+tmp/
+temp/
+
 # Package-manager logs
 npm-debug.log*
 yarn-debug.log*
@@ -96,7 +113,13 @@ Desktop.ini
 !.vscode/extensions.json
 .idea/
 
-# Keep test and evaluation JSON fixtures, even if they use credential-like names
+# Keep test and evaluation JSON fixtures; secret-specific rules below still win.
 !evals/**/*.json
 !tests/**/*.json
 !ai-service/tests/**/*.json
+
+# Credential files remain ignored even inside fixture folders.
+credentials*.json
+*credential*.json
+*service-account*.json
+*service_account*.json

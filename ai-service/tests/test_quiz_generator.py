@@ -1,12 +1,15 @@
 import asyncio
 import json
+import sys
 import unittest
+from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from app.main import evaluate_cross_question, generate_document_quiz
 from app.quiz_generator import (
     QuizGeneration,
     QuizGenerationRateLimitError,
+    QuizQuestionCountError,
     parse_quiz_json,
 )
 from app.schemas import EvaluateCrossQuestionRequest, GenerateQuizRequest
@@ -102,6 +105,33 @@ class QuizGeneratorTests(unittest.TestCase):
                     difficulty=difficulty,
                 )
                 self.assertEqual(len(result.questions), 10)
+
+    def test_parser_strips_fences_and_extracts_json_object_from_commentary(self) -> None:
+        response = "Here is the quiz:\n```json\n" + json.dumps(
+            quiz_payload("followup", "followup", 1)
+        ) + "\n```\nDone."
+        result = parse_quiz_json(response, mode="followup", difficulty="followup")
+        self.assertEqual(result.questions[0].question, "Question 0?")
+
+    def test_parser_coerces_string_page_anchor_and_drops_unparseable_anchor(self) -> None:
+        payload = quiz_payload("followup", "followup", 1)
+        payload["questions"][0].update({
+            "source_doc_id": "document-123",
+            "page_anchor": r"OpenMP_chapter_5_(a).pdf:14",
+        })
+        parsed = parse_quiz_json(json.dumps(payload), mode="followup", difficulty="followup")
+        self.assertEqual(parsed.questions[0].source_doc_id, "document-123")
+        self.assertEqual(parsed.questions[0].page_anchor.model_dump(), {
+            "document_id": "document-123",
+            "filename": "OpenMP_chapter_5_(a).pdf",
+            "page": 14,
+        })
+
+        payload["questions"][0]["page_anchor"] = "not-a-page-anchor"
+        parsed_without_anchor = parse_quiz_json(
+            json.dumps(payload), mode="followup", difficulty="followup",
+        )
+        self.assertIsNone(parsed_without_anchor.questions[0].page_anchor)
 
     def test_schema_rejects_bad_count_options_extra_fields_and_wrong_mode(self) -> None:
         invalid_cases = [
@@ -229,6 +259,60 @@ class QuizGeneratorTests(unittest.TestCase):
         passages.assert_called_once_with("room-a", "document-a")
         self.assertEqual(len(result["questions"]), 10)
         self.assertEqual(generate.await_args.args[0].passages, ['{"page":1,"text":"Indexed passage"}'])
+
+    def test_document_quiz_invalid_json_maps_to_http_502(self) -> None:
+        from fastapi import HTTPException
+
+        request = GenerateQuizRequest(room_id="room-a", document_id="doc-a", difficulty="easy")
+        with (
+            patch("app.rag.quiz_document_passages", return_value=["Indexed passage"]),
+            patch("app.quiz_generator.generate_quiz", new=AsyncMock(
+                side_effect=ValueError("Quiz generator returned invalid JSON")
+            )),
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(generate_document_quiz(request))
+        self.assertEqual(raised.exception.status_code, 502)
+        self.assertIn("invalid response", raised.exception.detail)
+
+    def test_document_quiz_endpoint_coerces_string_page_anchor(self) -> None:
+        request = GenerateQuizRequest(room_id="room-a", document_id="doc-openmp", difficulty="medium")
+        payload = quiz_payload("general", "medium", 10)
+        for item in payload["questions"]:
+            item.update({
+                "source_doc_id": "doc-openmp",
+                "page_anchor": r"OpenMP_chapter_5_(a).pdf:14",
+            })
+        model = SimpleNamespace(ainvoke=AsyncMock(return_value=SimpleNamespace(content=json.dumps(payload))))
+        fake_module = ModuleType("langchain_groq")
+        fake_module.ChatGroq = lambda **_kwargs: model
+        with (
+            patch("app.rag.quiz_document_passages", return_value=['{"page":14,"text":"OpenMP"}']),
+            patch.dict(sys.modules, {"langchain_groq": fake_module}),
+            patch("app.quiz_generator.QWEN_API_KEY", "test-key"),
+        ):
+            result = asyncio.run(generate_document_quiz(request))
+        self.assertEqual(result["questions"][0]["source_doc_id"], "doc-openmp")
+        self.assertEqual(result["questions"][0]["page_anchor"], {
+            "document_id": "doc-openmp",
+            "filename": "OpenMP_chapter_5_(a).pdf",
+            "page": 14,
+        })
+
+    def test_document_quiz_endpoint_reports_count_failure_as_502(self) -> None:
+        from fastapi import HTTPException
+
+        request = GenerateQuizRequest(room_id="room-a", document_id="doc-a", difficulty="easy")
+        with (
+            patch("app.rag.quiz_document_passages", return_value=["Indexed passage"]),
+            patch("app.quiz_generator.generate_quiz", new=AsyncMock(
+                side_effect=QuizQuestionCountError(8, 10)
+            )),
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(generate_document_quiz(request))
+        self.assertEqual(raised.exception.status_code, 502)
+        self.assertIn("8 of 10", raised.exception.detail)
 
 
 if __name__ == "__main__":

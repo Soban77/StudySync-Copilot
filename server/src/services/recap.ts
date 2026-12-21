@@ -297,8 +297,14 @@ export function deterministicCatchUp(recap: Awaited<ReturnType<typeof getRoomRec
 export async function summarizeCatchUp(
   recap: Awaited<ReturnType<typeof getRoomRecap>>,
   summarize: (payload: Record<string, unknown>) => Promise<string>,
+  usageContext?: { roomId: string; participantId: string; turnId?: string },
 ) {
   const payload = {
+    ...(usageContext ? {
+      room_id: usageContext.roomId,
+      participant_id: usageContext.participantId,
+      turn_id: usageContext.turnId,
+    } : {}),
     topics_covered: recap.coveredTopics.slice(0, 15).map((topic) => `${topic.label}: ${topic.snippet}`),
     sources: recap.sources.slice(0, 40).map(({ filename, page, section, anchor_id, explanationCount }) => ({ filename, page, section, anchor_id, explanationCount })),
     suggested_next: recap.suggestedNext.map((step) => step.label).slice(0, 2),

@@ -27,7 +27,7 @@ const askSchema = z.object({
   message_type: messageTypeSchema.optional(),
 });
 
-async function persistUnderstandingResult(
+export async function persistUnderstandingResult(
   roomId: string,
   userId: string,
   submittedReply: string,
@@ -43,9 +43,11 @@ async function persistUnderstandingResult(
     : Math.max(0, 3 - attemptCount);
   const action = typeof result.action === "string" ? result.action : "unknown";
   const crossQuestion = typeof result.cross_question === "string" ? result.cross_question : null;
-  const status = typeof result.understanding_status === "string"
-    ? result.understanding_status
-    : null;
+  const status = typeof result.status === "string"
+    ? result.status
+    : typeof result.understanding_status === "string"
+      ? result.understanding_status
+      : null;
   const baseMetadata = {
     questionTurnId,
     action,
@@ -55,22 +57,25 @@ async function persistUnderstandingResult(
     status,
     crossQuestion,
   };
+  const nonGradedAction = ["hint_request", "clarification", "quiz_request", "understood_confirmation", "reveal_answer"].includes(action);
+  const standaloneClarification = action === "standalone_clarification";
   await createRoomMessage({
     roomId,
     userId,
-    content: `Understanding check · attempt ${attemptCount || 1}/3\n${submittedReply}`,
+    content: nonGradedAction
+      ? `Understanding check · ${action.replaceAll("_", " ")}\n${submittedReply}`
+      : `Understanding check · attempt ${attemptCount}/3\n${submittedReply}`,
     role: MessageRole.USER,
-    messageType: MessageType.UNDERSTANDING_CHECK,
+    messageType: standaloneClarification ? MessageType.CHAT : MessageType.UNDERSTANDING_CHECK,
     questionTurnId,
     metadata: {
       ...baseMetadata,
       section: "Understanding check",
-      stage: action === "quiz_request" ? "quiz_request" : action === "understood_confirmation" ? "confirmation" : "student_reply",
+      stage: standaloneClarification ? "standalone_clarification" : action === "quiz_request" ? "quiz_request" : action === "understood_confirmation" ? "confirmation" : action === "reveal_answer" ? "reveal_answer" : "student_reply",
     },
   });
 
   if (action === "clarification" && typeof result.private_answer === "string") {
-    const clarificationSources = Array.isArray(result.sources) ? result.sources : [];
     await createRoomMessage({
       roomId,
       userId,
@@ -82,13 +87,24 @@ async function persistUnderstandingResult(
         ...baseMetadata,
         section: "Supplementary context",
         stage: "clarification",
-        sourceStatus: clarificationSources.length ? "course_context" : "supplementary_only",
-        ...(clarificationSources.length
-          ? {
-              sources: clarificationSources as Prisma.InputJsonArray,
-              anchors: clarificationSources as Prisma.InputJsonArray,
-            }
-          : {}),
+        sourceStatus: "supplementary_only",
+      },
+    });
+  }
+
+  if (action === "hint_request" && typeof result.private_answer === "string") {
+    await createRoomMessage({
+      roomId,
+      userId,
+      content: `Supplementary context · hint\n${result.private_answer}\n\nWhen you're ready, answer: ${crossQuestion ?? "the active understanding check"}`,
+      role: MessageRole.ASSISTANT,
+      messageType: MessageType.SUPPLEMENTARY_EXPLANATION,
+      questionTurnId,
+      metadata: {
+        ...baseMetadata,
+        section: "Supplementary context",
+        stage: "hint_request",
+        sourceStatus: "supplementary_only",
       },
     });
   }
@@ -99,8 +115,14 @@ async function persistUnderstandingResult(
       ? result.feedback
       : null;
   const nudge = typeof result.follow_up_nudge === "string" ? result.follow_up_nudge : null;
-  const assistantContent = action === "clarification"
-    ? `Understanding check\n${crossQuestion ? `When ready, answer: ${crossQuestion}` : "Clarification provided."}`
+  const assistantContent = action === "hint_request"
+    ? null
+    : action === "reveal_answer"
+      ? String(result.private_answer ?? "The stored course context does not contain a reliable answer to this check.")
+    : standaloneClarification
+      ? String(result.private_answer ?? "What part would you like me to explain?")
+    : action === "clarification"
+      ? crossQuestion ? `Understanding check\nWhen ready, answer: ${crossQuestion}` : null
     : [
         `Understanding check · attempt ${attemptCount || 1}/3 · ${attemptsRemaining} tries remaining${status ? ` · ${status}` : ""}`,
         feedback,
@@ -118,7 +140,7 @@ async function persistUnderstandingResult(
       userId,
       content: renderedAssistantContent,
       role: MessageRole.ASSISTANT,
-      messageType: MessageType.UNDERSTANDING_CHECK,
+      messageType: standaloneClarification ? MessageType.CHAT : MessageType.UNDERSTANDING_CHECK,
       questionTurnId,
       metadata: {
         ...baseMetadata,
@@ -171,13 +193,14 @@ aiRouter.post("/ask", async (req, res, next) => {
       body: JSON.stringify({
         room_id: roomId,
         participant_id: req.user!.id,
+        turn_id: newQuestionTurnId,
         reply: question.trim(),
         recent_room_messages: recentRoomMessages,
       }),
     });
     if (pendingCheck.ok) {
       const result = await pendingCheck.json() as {
-        action?: "none" | "answer" | "clarification" | "skipped" | "in_progress" | "persistence_error" | "peer_answer" | "understood_confirmation" | "quiz_request";
+        action?: "none" | "answer" | "clarification" | "hint_request" | "reveal_answer" | "standalone_clarification" | "skipped" | "in_progress" | "persistence_error" | "peer_answer" | "understood_confirmation" | "quiz_request";
         handled?: boolean;
         [key: string]: unknown;
       };
@@ -236,14 +259,15 @@ aiRouter.post("/ask", async (req, res, next) => {
           req.user!.id,
         );
         const requestId = randomUUID();
-        const eventType = result.action === "answer" || result.action === "understood_confirmation"
+        const eventType = result.action === "answer" || result.action === "understood_confirmation" || result.action === "reveal_answer"
           ? "understanding"
-          : result.action === "clarification"
+          : result.action === "clarification" || result.action === "hint_request"
             ? "cross-question-clarification"
-            : "cross-question-state";
+            : result.action === "standalone_clarification" ? "token" : "cross-question-state";
         const event = {
           ...result,
           type: eventType,
+          ...(result.action === "standalone_clarification" ? { text: result.private_answer } : {}),
           requestId,
           roomId,
           userId: req.user!.id,
@@ -251,7 +275,7 @@ aiRouter.post("/ask", async (req, res, next) => {
         };
         emitUserEvent(
           req.user!.id,
-          result.action === "answer" || result.action === "understood_confirmation"
+          result.action === "answer" || result.action === "understood_confirmation" || result.action === "reveal_answer"
             ? "understanding-feedback"
             : eventType,
           event,
@@ -319,6 +343,7 @@ aiRouter.post("/ask", async (req, res, next) => {
     let pending = "";
     let answer = "";
     let failed = false;
+    let quizOfferGenerated = false;
     let coverageSources: unknown[] = [];
     const learningMessages: Array<{
       content: string;
@@ -386,13 +411,7 @@ aiRouter.post("/ask", async (req, res, next) => {
                 section: "Supplementary context",
                 questionTurnId: newQuestionTurnId,
                 triggerReason: event.trigger_reason ?? null,
-                sourceStatus: event.source_status ?? (Array.isArray(event.sources) && event.sources.length ? "course_context" : "supplementary_only"),
-                ...(Array.isArray(event.sources) && event.sources.length
-                  ? {
-                      sources: event.sources as Prisma.InputJsonArray,
-                      anchors: event.sources as Prisma.InputJsonArray,
-                    }
-                  : {}),
+                sourceStatus: "supplementary_only",
               },
             });
           }
@@ -426,7 +445,6 @@ aiRouter.post("/ask", async (req, res, next) => {
           emitUserEvent(req.user!.id, "understanding-feedback", deliveredEvent);
         } else if (event.type === "cross-question-clarification") {
           if (typeof event.private_answer === "string") {
-            const clarificationSources = Array.isArray(event.sources) ? event.sources : [];
             learningMessages.push({
               content: `Supplementary context\n${event.private_answer}`,
               messageType: MessageType.SUPPLEMENTARY_EXPLANATION,
@@ -434,13 +452,7 @@ aiRouter.post("/ask", async (req, res, next) => {
                 section: "Supplementary context",
                 questionTurnId: newQuestionTurnId,
                 stage: "clarification",
-                sourceStatus: clarificationSources.length ? "course_context" : "supplementary_only",
-                ...(clarificationSources.length
-                  ? {
-                      sources: clarificationSources as Prisma.InputJsonArray,
-                      anchors: clarificationSources as Prisma.InputJsonArray,
-                    }
-                  : {}),
+                sourceStatus: "supplementary_only",
               },
             });
           }
@@ -459,13 +471,17 @@ aiRouter.post("/ask", async (req, res, next) => {
           });
           emitUserEvent(req.user!.id, "cross-question-state", deliveredEvent);
         } else if (event.type === "quiz-offer" && event.quiz_offer) {
+          const quizMode = typeof event.quiz_offer === "object" && event.quiz_offer !== null
+            ? (event.quiz_offer as { mode?: string }).mode
+            : undefined;
           const offer = await publishQuizOffer(
             roomId,
             req.user!.id,
             event.quiz_offer,
-            "followup",
+            quizMode === "general" ? "requested" : "followup",
             newQuestionTurnId,
           );
+          quizOfferGenerated = true;
           deliveredEvent = { ...deliveredEvent, quiz_offer: offer };
         } else if (event.type === "error") {
           failed = true;
@@ -510,15 +526,17 @@ aiRouter.post("/ask", async (req, res, next) => {
         });
       }
       if (answer.trim() && !failed) {
+        const assistantMessageType = quizOfferGenerated ? MessageType.CHAT : resolvedMessageType;
         const assistantMessage = await createRoomMessage({
           roomId,
           userId: req.user!.id,
           content: answer,
           role: MessageRole.ASSISTANT,
-          messageType: resolvedMessageType,
+          messageType: assistantMessageType,
           questionTurnId: newQuestionTurnId,
           metadata: {
-            section: "RAG Query",
+            section: quizOfferGenerated ? "Quiz generation" : "RAG Query",
+            ...(quizOfferGenerated ? { stage: "quiz_offer", sourceStatus: "quiz_generated" } : {}),
             questionTurnId: newQuestionTurnId,
             sources: coverageSources as Prisma.InputJsonArray,
             anchors: coverageSources as Prisma.InputJsonArray,
@@ -536,12 +554,12 @@ aiRouter.post("/ask", async (req, res, next) => {
           });
         }
         try {
-          if (resolvedMessageType !== MessageType.RAG) {
+          if (assistantMessageType !== MessageType.RAG) {
             emitRoomEvent(roomId, "new-message", {
               ...assistantMessage,
               message_type: assistantMessage.messageType,
             });
-            emitRoomEvent(roomId, "ai-event", { type: "complete", requestId, messageType: resolvedMessageType, message_type: resolvedMessageType });
+            emitRoomEvent(roomId, "ai-event", { type: "complete", requestId, messageType: assistantMessageType, message_type: assistantMessageType });
             return;
           }
           const memoryResponse = await fetch(`${config.AI_SERVICE_URL}/record-turn`, {
@@ -568,7 +586,7 @@ aiRouter.post("/ask", async (req, res, next) => {
           console.error("Could not update AI conversation memory:", error);
         }
         emitRoomEvent(roomId, "new-message", { ...assistantMessage, message_type: assistantMessage.messageType });
-        emitRoomEvent(roomId, "ai-event", { type: "complete", requestId, messageType: resolvedMessageType, message_type: resolvedMessageType });
+        emitRoomEvent(roomId, "ai-event", { type: "complete", requestId, messageType: assistantMessageType, message_type: assistantMessageType });
       } else {
         throw new Error("AI answer stream ended without a completed assistant turn");
       }

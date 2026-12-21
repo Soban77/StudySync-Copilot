@@ -26,6 +26,13 @@ export type DocumentUploadResult = {
   similarFilename?: string | null;
   overlapRatio?: number;
   duplicateStatus?: "none" | "warning" | "blocked";
+  status: "ready";
+  chunkCount: number;
+};
+export type DocumentIndexReadiness = {
+  documentId: string;
+  status: "indexing" | "ready" | "failed";
+  chunkCount: number;
 };
 export type Message = {
   id: string;
@@ -45,6 +52,8 @@ export type QuizQuestion = {
   question: string;
   options: string[];
   beyond_pdf?: boolean;
+  source_doc_id?: string;
+  page_anchor?: { document_id: string; filename: string; page: number };
 };
 export type QuizReviewItem = {
   questionIndex: number;
@@ -54,6 +63,8 @@ export type QuizReviewItem = {
   correctOption: QuizOption;
   correct: boolean;
   explanation: string;
+  source_doc_id?: string;
+  page_anchor?: { document_id: string; filename: string; page: number };
 };
 export type QuizAttempt = {
   attemptId: string;
@@ -122,3 +133,28 @@ export type CatchUpRecap = Pick<RoomRecap, "coveredTopics" | "sources" | "sugges
   mode: "llm" | "deterministic";
   fallbackReason: "rate_limited" | "unavailable" | null;
 };
+
+export type UsageTotals = {
+  calls: number;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  reasoningTokens: number;
+  estimatedUsd: number;
+};
+export type UsageBreakdown = UsageTotals & { stage: string };
+export type UsageModelBreakdown = UsageTotals & { provider: string; model: string; pricingVersion: string | null };
+export type UsageSummary = {
+  totals: UsageTotals;
+  routing: UsageTotals;
+  generation: UsageTotals;
+  stageBreakdown: UsageBreakdown[];
+  modelBreakdown: UsageModelBreakdown[];
+};
+export type RoomUsage = {
+  roomId: string;
+  totals: UsageTotals;
+  stageBreakdown: UsageBreakdown[];
+  modelBreakdown: UsageModelBreakdown[];
+};
+export type RoomUsageRollup = UsageTotals & { roomId: string; roomName: string };

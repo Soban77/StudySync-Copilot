@@ -4,7 +4,7 @@ type UnauthorizedHandler = (message: string) => void;
 let unauthorizedHandler: UnauthorizedHandler | null = null;
 
 export class ApiError extends Error {
-  constructor(message: string, public readonly status: number) {
+  constructor(message: string, public readonly status: number, public readonly payload?: unknown) {
     super(message);
     this.name = "ApiError";
   }
@@ -48,13 +48,15 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await apiRequest(path, { ...init, headers });
   if (!response.ok) {
     let message = `Request failed (${response.status})`;
+    let payload: unknown;
     try {
-      const body = await response.json() as { error?: string };
+      payload = await response.json();
+      const body = payload as { error?: string };
       message = body.error ?? message;
     } catch {
       // Keep the status-based message for non-JSON error responses.
     }
-    throw new ApiError(message, response.status);
+    throw new ApiError(message, response.status, payload);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;

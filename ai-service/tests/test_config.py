@@ -5,6 +5,26 @@ from app import config
 
 
 class ConfigurationTests(unittest.TestCase):
+    def test_admin_email_allowlist_normalizes_case_and_whitespace(self) -> None:
+        self.assertEqual(
+            config.parse_admin_emails(" Admin@Example.com,other@example.com, ,ADMIN@example.com "),
+            frozenset({"admin@example.com", "other@example.com"}),
+        )
+        with patch.object(config, "ADMIN_EMAILS", frozenset({"admin@example.com"})):
+            self.assertTrue(config.is_admin_email(" ADMIN@example.com "))
+            self.assertFalse(config.is_admin_email(None))
+            self.assertFalse(config.is_admin_email("learner@example.com"))
+
+    def test_stage_caps_are_configurable_and_validate_closed_stages(self) -> None:
+        self.assertEqual(config.stage_max_tokens("router", 200), 120)
+        custom = config.parse_llm_stage_token_caps('{"router":80,"answer":700}')
+        with patch.object(config, "LLM_STAGE_TOKEN_CAPS", custom):
+            self.assertEqual(config.stage_max_tokens("router", 120), 80)
+            self.assertEqual(config.stage_max_tokens("answer", 1200), 700)
+        for value in ('[]', '{"unknown":20}', '{"router":0}', '{bad-json'):
+            with self.subTest(value=value), self.assertRaises(RuntimeError):
+                config.parse_llm_stage_token_caps(value)
+
     def test_qwen_uses_groq_credentials_unless_overridden(self) -> None:
         self.assertEqual(config.resolve_qwen_api_key("groq-key", None), "groq-key")
         self.assertEqual(config.resolve_qwen_api_key("groq-key", ""), "groq-key")

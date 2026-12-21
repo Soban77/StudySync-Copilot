@@ -23,15 +23,25 @@ import {
 } from "./quiz-workflow";
 
 const optionSchema = z.enum(["A", "B", "C", "D"]);
+const quizPageAnchorSchema = z.object({
+  document_id: z.string().min(1),
+  filename: z.string().min(1),
+  page: z.number().int().positive(),
+}).strict();
 const questionSchema = z.object({
   question: z.string().min(1),
   options: z.array(z.string().min(1)).length(4),
   correct_option: optionSchema,
   explanation: z.string().min(1),
   beyond_pdf: z.boolean().optional(),
+  source_doc_id: z.string().min(1).optional(),
+  page_anchor: quizPageAnchorSchema.optional(),
 }).strict().superRefine((question, context) => {
   if (new Set(question.options.map((option) => option.trim().toLowerCase())).size !== 4) {
     context.addIssue({ code: "custom", message: "Question options must be distinct" });
+  }
+  if (question.page_anchor && question.source_doc_id !== question.page_anchor.document_id) {
+    context.addIssue({ code: "custom", message: "Quiz source document must match its page anchor" });
   }
 });
 const generatedQuizSchema = z.discriminatedUnion("mode", [
@@ -62,6 +72,46 @@ export type QuizOffer = {
   totalQuestions: number;
   reason: "followup" | "coverage" | "requested";
 };
+
+export type DocumentIndexReadiness = {
+  documentId: string;
+  status: "indexing" | "ready" | "failed";
+  chunkCount: number;
+};
+
+export function documentIndexReadiness(documentId: string, chunkCount: number): DocumentIndexReadiness {
+  const safeChunkCount = Number.isFinite(chunkCount) ? Math.max(0, Math.trunc(chunkCount)) : 0;
+  return {
+    documentId,
+    status: safeChunkCount > 0 ? "ready" : "indexing",
+    chunkCount: safeChunkCount,
+  };
+}
+
+export async function getDocumentIndexReadiness(
+  roomId: string,
+  documentId: string,
+): Promise<DocumentIndexReadiness> {
+  const url = new URL(`${config.AI_SERVICE_URL}/document-status`);
+  url.searchParams.set("room_id", roomId);
+  url.searchParams.set("document_id", documentId);
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      headers: { "x-service-key": config.AI_SERVICE_API_KEY },
+    });
+  } catch {
+    throw new HttpError(503, "Document indexing status is temporarily unavailable");
+  }
+  if (!response.ok) {
+    throw new HttpError(response.status >= 500 ? response.status : 502, "Document indexing status is unavailable");
+  }
+  const result = await response.json() as { chunk_count?: number; status?: string };
+  if (result.status === "failed") {
+    return { documentId, status: "failed", chunkCount: 0 };
+  }
+  return documentIndexReadiness(documentId, Number(result.chunk_count ?? 0));
+}
 
 export async function publishQuizOffer(
   roomId: string,
@@ -145,6 +195,8 @@ export async function generateGeneralQuiz(
   roomId: string,
   documentId: string,
   difficulty: "easy" | "medium" | "hard",
+  participantId?: string,
+  turnId?: string,
 ): Promise<unknown> {
   const response = await fetch(`${config.AI_SERVICE_URL}/quiz/generate`, {
     method: "POST",
@@ -156,10 +208,20 @@ export async function generateGeneralQuiz(
       room_id: roomId,
       document_id: documentId,
       difficulty,
+      participant_id: participantId,
+      turn_id: turnId,
     }),
   });
   if (!response.ok) {
     const detail = await response.text();
+    if (response.status === 404) {
+      const readiness = await getDocumentIndexReadiness(roomId, documentId);
+      throw new HttpError(
+        409,
+        "This PDF does not have indexed passages yet.",
+        { documentStatus: readiness.status, chunkCount: readiness.chunkCount },
+      );
+    }
     throw new HttpError(response.status || 502, detail || "Quiz generator unavailable");
   }
   return generatedQuizSchema.parse(await response.json());

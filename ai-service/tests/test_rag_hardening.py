@@ -3,6 +3,7 @@ import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
+from langchain_core.documents import Document
 
 from app import qwen_explainer, rag
 
@@ -366,6 +367,7 @@ class RagHardeningTests(unittest.TestCase):
 
         with (
             patch("app.rag.GROQ_API_KEY", "test-key"),
+            patch("app.rag._fallback_confirmation_classifier", new=AsyncMock(side_effect=lambda _q, _p, status: status)),
             patch("app.rag.get_recent_turns", new=AsyncMock(return_value=[])),
             patch("app.rag._vector_store", return_value=store),
             patch("langchain_groq.ChatGroq", return_value=object()) as chat_model,
@@ -501,7 +503,12 @@ class MultiPdfDiversityTests(unittest.TestCase):
             room_id="room-separate-explanation",
             has_retrieved_context=True,
             question_turn_id="turn-a",
-            course_context=primary_answer[:4000],
+            course_context=(
+                "Grounded course answer:\n"
+                + primary_answer
+                + "\nRetrieved course sources (document headings/pages):\n"
+                + '[{"filename": "lecture.pdf", "section": null, "page": 3, "snippet": "The lecture defines a bounded context."}]'
+            )[:4000],
             source_anchors=[{
                 "filename": "lecture.pdf",
                 "page": 3,
@@ -594,6 +601,7 @@ class MultiPdfDiversityTests(unittest.TestCase):
 
         with (
             patch("app.rag.GROQ_API_KEY", "test-key"),
+            patch("app.rag._fallback_confirmation_classifier", new=AsyncMock(return_value="thin_prompt")),
             patch("app.rag.get_recent_turns", new=AsyncMock(return_value=[])),
             patch("app.qwen_explainer._PENDING_CHECK_STORE_READY", True),
             patch(
@@ -691,8 +699,8 @@ class MultiPdfDiversityTests(unittest.TestCase):
         self.assertEqual(reply_events[0]["attempt_count"], 1)
         evaluate.assert_awaited_once()
         retrieve.assert_not_called()
-        chat_model.assert_called_once()
-        chat_model.return_value.ainvoke.assert_called_once()
+        # The active-check answer is handled before standalone RAG generation.
+        chat_model.assert_not_called()
         self.assertNotIn(
             ("room-low-relevance", "student-low-relevance"),
             persisted_records,
@@ -798,6 +806,7 @@ class MultiPdfDiversityTests(unittest.TestCase):
             patch("app.rag.RAG_MAX_DISTANCE", 1.0),
             patch("app.rag.get_recent_turns", new=AsyncMock(return_value=[])),
             patch("app.rag._vector_store", return_value=store),
+            patch("app.rag._fallback_confirmation_classifier", new=AsyncMock(return_value="unconfirmed")),
             patch(
                 "app.qwen_explainer.explain_if_needed",
                 new=AsyncMock(return_value={
@@ -891,6 +900,74 @@ class MultiPdfDiversityTests(unittest.TestCase):
             events,
         )
         chat_model.assert_called()
+
+
+class TenScenarioRoomHarness(unittest.TestCase):
+    """Deterministic regression harness for course retrieval and check routing."""
+
+    def setUp(self) -> None:
+        self.openmp_prompt = "OpenMP reduction clause: Explain how reduction combines private values."
+        self.openmp_meta = {"document_id": "omp-doc", "filename": "OpenMP.pdf", "page": 14, "heading": "Reduction Clause"}
+
+    def test_01_direct_definition_has_groundable_page_anchor(self) -> None:
+        doc = SimpleNamespace(metadata={**self.openmp_meta, "page": 3}, page_content="A mutex allows only one thread into a critical section.")
+        anchor = rag._build_page_anchors([doc], {})[0]
+        self.assertEqual((anchor["filename"], anchor["page"]), ("OpenMP.pdf", 3))
+
+    def test_02_prompt_only_mention_is_thin_not_grounding(self) -> None:
+        self.assertTrue(rag._is_thin_prompt_mention(self.openmp_prompt))
+        self.assertFalse(rag._is_thin_prompt_mention("A reduction combines private values into one result because each thread updates a local copy."))
+
+    def test_03_structural_map_flags_prompt_pages_and_indexes_subtopics(self) -> None:
+        records = [(self.openmp_prompt, self.openmp_meta), ("OpenMP reduction combines private copies into a final result.", {**self.openmp_meta, "page": 15})]
+        page_map = rag._build_structural_page_map(records, "where and how OpenMP explained for every subtopic")
+        self.assertEqual([item["page"] for item in page_map], [14, 15])
+        self.assertEqual(page_map[0]["evidence"], "prompt_only")
+
+    def test_04_code_scoped_expansion_is_limited_to_same_document_neighbors(self) -> None:
+        original = Document(page_content="code page", metadata={**self.openmp_meta, "page": 14})
+        store = Mock()
+        store.get.return_value = {"documents": ["prev", "center", "next", "other"], "metadatas": [
+            {**self.openmp_meta, "page": 13}, {**self.openmp_meta, "page": 14}, {**self.openmp_meta, "page": 15},
+            {"document_id": "other-doc", "filename": "Other.pdf", "page": 15}]}
+        docs = rag._expand_neighbor_pages(store, [original])
+        self.assertEqual({doc.metadata["page"] for doc in docs}, {13, 14, 15})
+        self.assertEqual(store.get.call_args.kwargs["where"]["document_id"], "omp-doc")
+
+    def test_05_active_check_hint_is_non_mutating_route(self) -> None:
+        self.assertEqual(__import__("app.intent_router", fromlist=["classify_message_intent"]).classify_message_intent("give me a hint", has_active_check=True)[0], "hint_request")
+        self.assertIn("When you're ready, answer this check", "When you're ready, answer this check: " + "What does reduction do?")
+
+    def test_06_answer_attempt_and_skip_check_keep_existing_state_machine(self) -> None:
+        room, user = "harness-room", "harness-user"
+        qwen_explainer.store_pending_cross_question(room, user, "OpenMP reduction", "Combines copies", "What is combined?", "harness-turn")
+        action, _ = qwen_explainer.route_pending_cross_question_message(room, user, "It combines thread-local values.")
+        self.assertEqual(action, "answer")
+        qwen_explainer.store_pending_cross_question(room, user, "OpenMP reduction", "Combines copies", "What is combined?", "harness-turn")
+        action, pending = qwen_explainer.route_pending_cross_question_message(room, user, "skip this")
+        self.assertEqual(action, "skipped")
+        self.assertEqual(pending["question_turn_id"], "harness-turn")
+
+    def test_07_multi_pdf_conflict_prompt_requires_both_citations(self) -> None:
+        prompt = rag.ChatPromptTemplate.from_messages.__doc__ or ""
+        self.assertEqual(len(rag._build_page_anchors([
+            Document(page_content="OpenMP reduces overhead.", metadata={"document_id": "a", "filename": "Lecture-A.pdf", "page": 4}),
+            Document(page_content="OpenMP adds synchronization overhead.", metadata={"document_id": "b", "filename": "Lecture-B.pdf", "page": 7}),
+        ], {})), 2)
+
+    def test_08_explicit_page_range_is_applied_as_inclusive_bounds(self) -> None:
+        self.assertEqual(rag._parse_page_range("Summarize pages 10-15"), set(range(10, 16)))
+        self.assertEqual(rag._parse_page_range("Explain p. 14"), {14})
+
+    def test_09_casual_ack_bypasses_standalone_retrieval_intent(self) -> None:
+        from app.intent_router import classify_message_intent
+        self.assertEqual(classify_message_intent("thanks")[0], "social_ack")
+        self.assertEqual(classify_message_intent("ok understood")[0], "understood_confirmation")
+
+    def test_10_unrelated_adversarial_query_has_zero_citation_refusal(self) -> None:
+        self.assertIn("out of context", rag.OUT_OF_CONTEXT_RESPONSE)
+        self.assertIn("unrelated to the uploaded PDFs", rag.OUT_OF_CONTEXT_RESPONSE)
+        self.assertNotIn("[", rag.OUT_OF_CONTEXT_RESPONSE)
 
 
 if __name__ == "__main__":

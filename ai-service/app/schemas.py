@@ -14,6 +14,7 @@ class EvaluateCrossQuestionRequest(BaseModel):
     room_id: str = Field(min_length=1, max_length=128)
     participant_id: str = Field(min_length=1, max_length=128)
     reply: str = Field(min_length=1, max_length=4000)
+    turn_id: str | None = Field(default=None, max_length=128)
     recent_room_messages: list[dict] = Field(default_factory=list, max_length=50)
 
 
@@ -21,6 +22,8 @@ class GenerateQuizRequest(BaseModel):
     room_id: str = Field(min_length=1, max_length=128)
     document_id: str = Field(min_length=1, max_length=128)
     difficulty: str = Field(pattern=r"^(easy|medium|hard)$")
+    participant_id: str | None = Field(default=None, max_length=128)
+    turn_id: str | None = Field(default=None, max_length=128)
 
 
 class IngestResponse(BaseModel):
@@ -55,6 +58,9 @@ class RecordTurnRequest(BaseModel):
 
 
 class RecapSummaryRequest(BaseModel):
+    room_id: str | None = Field(default=None, max_length=128)
+    participant_id: str | None = Field(default=None, max_length=128)
+    turn_id: str | None = Field(default=None, max_length=128)
     topics_covered: list[str] = Field(default_factory=list, max_length=15)
     sources: list[dict] = Field(default_factory=list, max_length=40)
     suggested_next: list[str] = Field(default_factory=list, max_length=2)

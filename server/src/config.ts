@@ -16,6 +16,15 @@ const configSchema = z.object({
   AI_SERVICE_API_KEY: z.string().min(16),
   CLIENT_ORIGIN: z.string().url(),
   API_PORT: z.coerce.number().int().positive().default(4000),
+  ADMIN_EMAILS: z.string().optional().default(""),
 });
 
-export const config = configSchema.parse(process.env);
+const parsed = configSchema.parse(process.env);
+export const config = {
+  ...parsed,
+  ADMIN_EMAILS: new Set(parsed.ADMIN_EMAILS.split(",").map((email) => email.trim().toLowerCase()).filter(Boolean)),
+};
+
+export function isAdminEmail(email: string | null | undefined): boolean {
+  return Boolean(email && config.ADMIN_EMAILS.has(email.trim().toLowerCase()));
+}

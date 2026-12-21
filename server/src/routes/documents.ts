@@ -10,6 +10,7 @@ import { requireAuth } from "../middleware/auth";
 import { requireMembership } from "../services/rooms";
 import { emitRoomEvent } from "../services/room-events";
 import { persistIngestedDocument } from "../services/document-ingestion";
+import { getDocumentIndexReadiness } from "../services/quizzes";
 
 export const documentsRouter = Router({ mergeParams: true });
 const upload = multer({
@@ -35,6 +36,10 @@ export function duplicateUploadConflict(input: {
         },
       }
     : null;
+}
+
+export function uploadReadinessMetadata<T extends { id: string }>(document: T, chunkCount: number) {
+  return { ...document, status: "ready" as const, chunkCount };
 }
 
 documentsRouter.post("/:roomId/documents", requireAuth, upload.single("file"), async (req, res, next) => {
@@ -75,6 +80,7 @@ documentsRouter.post("/:roomId/documents", requireAuth, upload.single("file"), a
       similar_document_id?: string | null;
       similar_filename?: string | null;
       overlap_ratio?: number;
+      chunks?: number;
     };
     const duplicateMetadata = {
       similarDocumentId: ingestion.similar_document_id ?? null,
@@ -121,8 +127,23 @@ documentsRouter.post("/:roomId/documents", requireAuth, upload.single("file"), a
         }
       },
     });
-    emitRoomEvent(req.params.roomId, "document-added", document);
-    res.status(201).json({ ...document, ...duplicateMetadata });
+    const readyDocument = uploadReadinessMetadata(document, ingestion.chunks ?? 0);
+    emitRoomEvent(req.params.roomId, "document-added", readyDocument);
+    res.status(201).json({ ...readyDocument, ...duplicateMetadata });
+  } catch (error) {
+    next(error);
+  }
+});
+
+documentsRouter.get("/:roomId/documents/:documentId/status", requireAuth, async (req, res, next) => {
+  try {
+    await requireMembership(req.user!.id, req.params.roomId);
+    const document = await prisma.document.findFirst({
+      where: { id: req.params.documentId, roomId: req.params.roomId },
+      select: { id: true },
+    });
+    if (!document) throw new HttpError(404, "Document not found in this room");
+    res.json(await getDocumentIndexReadiness(req.params.roomId, document.id));
   } catch (error) {
     next(error);
   }

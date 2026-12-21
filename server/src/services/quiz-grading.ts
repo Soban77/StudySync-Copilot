@@ -5,6 +5,8 @@ export type QuizQuestion = {
   correct_option: QuizOption;
   explanation: string;
   beyond_pdf?: boolean;
+  source_doc_id?: string;
+  page_anchor?: { document_id: string; filename: string; page: number };
 };
 export type QuizAnswer = {
   questionIndex: number;
@@ -42,6 +44,8 @@ export function gradeQuizAttempt(
       correctOption: question.correct_option,
       correct: selectedOption !== null && question.correct_option === selectedOption,
       explanation: question.explanation,
+      ...(question.source_doc_id ? { source_doc_id: question.source_doc_id } : {}),
+      ...(question.page_anchor ? { page_anchor: question.page_anchor } : {}),
     };
   });
   return {

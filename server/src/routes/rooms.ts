@@ -3,11 +3,13 @@ import { Prisma, RoomRole } from "@prisma/client";
 import { z } from "zod";
 import { config } from "../config";
 import { prisma } from "../db";
-import { requireAuth } from "../middleware/auth";
+import { requireAuth, require_admin } from "../middleware/auth";
 import { HttpError } from "../middleware/errors";
 import { createRoom, listRooms, requireMembership, roomMessages } from "../services/rooms";
 import { emitRoomEvent, emitUserEvent } from "../services/room-events";
 import { getRoomRecap, requestAiRecapSummary, summarizeCatchUp } from "../services/recap";
+import { getDocumentIndexReadiness } from "../services/quizzes";
+import { getRoomUsage } from "../services/usage";
 
 export const roomsRouter = Router();
 roomsRouter.use(requireAuth);
@@ -101,7 +103,14 @@ roomsRouter.get("/:roomId/documents", async (req, res, next) => {
       select: { id: true, filename: true, mimeType: true, createdAt: true },
       orderBy: { createdAt: "desc" },
     });
-    res.json(documents);
+    const withReadiness = await Promise.all(documents.map(async (document) => {
+      try {
+        return { ...document, ...await getDocumentIndexReadiness(req.params.roomId, document.id) };
+      } catch {
+        return { ...document, documentId: document.id, status: "indexing" as const, chunkCount: 0 };
+      }
+    }));
+    res.json(withReadiness);
   } catch (error) {
     next(error);
   }
@@ -153,11 +162,22 @@ roomsRouter.get("/:roomId/recap", async (req, res, next) => {
   }
 });
 
+roomsRouter.get("/:roomId/usage", require_admin, async (req, res, next) => {
+  try {
+    res.json(await getRoomUsage(req.params.roomId));
+  } catch (error) {
+    next(error);
+  }
+});
+
 roomsRouter.post("/:roomId/recap/catch-me-up", async (req, res, next) => {
   try {
     await requireMembership(req.user!.id, req.params.roomId);
     const recap = await getRoomRecap(req.params.roomId, req.user!.id);
-    res.json(await summarizeCatchUp(recap, requestAiRecapSummary));
+    res.json(await summarizeCatchUp(recap, requestAiRecapSummary, {
+      roomId: req.params.roomId,
+      participantId: req.user!.id,
+    }));
   } catch (error) {
     next(error);
   }

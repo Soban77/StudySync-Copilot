@@ -1,11 +1,101 @@
 import math
 import os
+import json
+from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 from dotenv import load_dotenv
 
 load_dotenv()
+
+
+def parse_admin_emails(value: str | None) -> frozenset[str]:
+    return frozenset(
+        email.strip().lower()
+        for email in (value or "").split(",")
+        if email.strip()
+    )
+
+
+ADMIN_EMAILS = parse_admin_emails(os.getenv("ADMIN_EMAILS"))
+
+
+def is_admin_email(email: str | None) -> bool:
+    return bool(email and email.strip().lower() in ADMIN_EMAILS)
+
+
+@dataclass(frozen=True)
+class ModelPricing:
+    provider: str
+    model: str
+    version: str
+    effective_date: date
+    input_usd_per_million: float
+    output_usd_per_million: float
+
+
+# Groq's published per-million-token rates as of 2026-12-22. Keep versions
+# explicit so historical events retain the rate set used when they were logged.
+LLM_PRICING: dict[tuple[str, str, str], ModelPricing] = {
+    ("groq", "qwen/qwen3.8-27b", "groq-2026-12-22-v1"): ModelPricing(
+        "groq", "qwen/qwen3.8-27b", "groq-2026-12-22-v1", date(2026, 12, 22), 0.80, 4.00,
+    ),
+    ("groq", "openai/gpt-oss-120b", "groq-2026-12-22-v1"): ModelPricing(
+        "groq", "openai/gpt-oss-120b", "groq-2026-12-22-v1", date(2026, 12, 22), 0.33, 0.71,
+    ),
+    ("groq", "openai/gpt-oss-20b", "groq-2026-12-22-v1"): ModelPricing(
+        "groq", "openai/gpt-oss-20b", "groq-2026-12-22-v1", date(2026, 12, 22), 0.17, 0.36,
+    ),
+}
+
+
+def price_for(provider: str, model: str) -> ModelPricing | None:
+    matches = [
+        pricing for (priced_provider, priced_model, _), pricing in LLM_PRICING.items()
+        if priced_provider == provider.lower() and priced_model == model
+    ]
+    return max(matches, key=lambda item: item.effective_date, default=None)
+
+
+DEFAULT_LLM_STAGE_TOKEN_CAPS = {
+    "router": 120,
+    "fallback": 160,
+    "query_rewriter": 512,
+    "answer": 1400,
+    "grader": 384,
+    # Quiz generator's own default ceiling is 900; these wider outer caps allow
+    # an explicit QWEN_QUIZ_GENERATOR_MAX_TOKENS_CEILING override to take effect.
+    "quiz_gen": 1200,
+    "repair": 1200,
+}
+
+
+def parse_llm_stage_token_caps(value: str | None) -> dict[str, int]:
+    result = dict(DEFAULT_LLM_STAGE_TOKEN_CAPS)
+    if not value or not value.strip():
+        return result
+    try:
+        supplied = json.loads(value)
+    except json.JSONDecodeError as error:
+        raise RuntimeError("LLM_STAGE_TOKEN_CAPS must be a JSON object of positive integer caps") from error
+    if not isinstance(supplied, dict):
+        raise RuntimeError("LLM_STAGE_TOKEN_CAPS must be a JSON object of positive integer caps")
+    for stage, cap in supplied.items():
+        if stage not in result or isinstance(cap, bool) or not isinstance(cap, int) or cap < 1:
+            raise RuntimeError("LLM_STAGE_TOKEN_CAPS contains an unknown stage or invalid token cap")
+        result[stage] = cap
+    return result
+
+
+LLM_STAGE_TOKEN_CAPS = parse_llm_stage_token_caps(os.getenv("LLM_STAGE_TOKEN_CAPS"))
+
+
+def stage_max_tokens(stage: str, requested: int) -> int:
+    if stage not in LLM_STAGE_TOKEN_CAPS or requested < 1:
+        raise RuntimeError(f"Invalid LLM stage/token request: {stage}")
+    return min(requested, LLM_STAGE_TOKEN_CAPS[stage])
 
 
 def parse_bool(value: str, name: str) -> bool:
@@ -77,6 +167,7 @@ DEFAULT_QWEN_CROSS_QUESTION_EVALUATOR_MAX_TOKENS = 384
 DEFAULT_QWEN_CROSS_QUESTION_MAX_ATTEMPTS = 3
 DEFAULT_QWEN_QUIZ_GENERATOR_MAX_TOKENS = 850
 DEFAULT_QWEN_QUIZ_GENERATOR_MAX_TOKENS_CEILING = 900
+DEFAULT_ROOM_QUIZ_CONTEXT_MAX_CHARS = 24000
 DEFAULT_QWEN_RECAP_SUMMARY_MAX_TOKENS = 300
 SERVICE_API_KEY = os.getenv("AI_SERVICE_API_KEY", "")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
@@ -84,6 +175,10 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 QWEN_API_KEY = resolve_qwen_api_key(
     GROQ_API_KEY,
     os.getenv("QWEN_API_KEY"),
+)
+INTENT_CLASSIFIER_ENABLED = parse_bool(
+    os.getenv("INTENT_CLASSIFIER_ENABLED", "true"),
+    "INTENT_CLASSIFIER_ENABLED",
 )
 QWEN_BASE_URL = normalize_qwen_base_url(
     os.getenv("QWEN_BASE_URL") or DEFAULT_QWEN_BASE_URL
@@ -120,6 +215,10 @@ QWEN_QUIZ_GENERATOR_MAX_TOKENS = os.getenv(
 QWEN_QUIZ_GENERATOR_MAX_TOKENS_CEILING = os.getenv(
     "QWEN_QUIZ_GENERATOR_MAX_TOKENS_CEILING",
     str(DEFAULT_QWEN_QUIZ_GENERATOR_MAX_TOKENS_CEILING),
+)
+ROOM_QUIZ_CONTEXT_MAX_CHARS = os.getenv(
+    "ROOM_QUIZ_CONTEXT_MAX_CHARS",
+    str(DEFAULT_ROOM_QUIZ_CONTEXT_MAX_CHARS),
 )
 QWEN_EXPLANATION_ENABLED = parse_bool(
     os.getenv("QWEN_EXPLANATION_ENABLED", "true"),
@@ -316,6 +415,7 @@ def validate_configuration() -> None:
         QWEN_QUIZ_GENERATOR_MAX_TOKENS_CEILING,
         "QWEN_QUIZ_GENERATOR_MAX_TOKENS_CEILING",
     )
+    parse_positive_integer(ROOM_QUIZ_CONTEXT_MAX_CHARS, "ROOM_QUIZ_CONTEXT_MAX_CHARS")
     parse_positive_timeout(
         QWEN_DIFFICULTY_JUDGE_TIMEOUT_SECONDS,
         "QWEN_DIFFICULTY_JUDGE_TIMEOUT_SECONDS",

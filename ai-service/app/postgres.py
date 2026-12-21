@@ -3,13 +3,14 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from app.config import DATABASE_URL
 
 
-def connect_postgres():
-    if not DATABASE_URL:
+def connect_postgres(database_url: str | None = None):
+    database_url = database_url or DATABASE_URL
+    if not database_url:
         raise RuntimeError("DATABASE_URL must be configured")
     import psycopg
     from psycopg import sql
 
-    parsed = urlsplit(DATABASE_URL)
+    parsed = urlsplit(database_url)
     parameters = parse_qsl(parsed.query, keep_blank_values=True)
     schema = next((value for key, value in parameters if key == "schema"), None)
     conninfo = urlunsplit(

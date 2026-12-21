@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from app import qwen_explainer
+from app import rag
 
 
 class QwenExplainerTests(unittest.TestCase):
@@ -143,6 +144,110 @@ class QwenExplainerTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_owner_reveal_answers_active_check_and_closes_without_attempt_mutation(self) -> None:
+        async def scenario() -> None:
+            from app.intent_classifier import Intent, IntentClassification, TargetScope
+
+            room_id, owner_id = "reveal-room", "owner-a"
+            qwen_explainer.store_pending_cross_question(
+                room_id, owner_id, "Explain OpenMP reduction",
+                "OpenMP reduction combines each thread's private partial sum after the loop.",
+                "Why does reduction combine private partial sums?", "reveal-turn",
+            )
+            key = (room_id, owner_id)
+            before = dict(qwen_explainer._PENDING_CROSS_QUESTIONS[key])
+            result_route = IntentClassification(
+                intent=Intent.reveal_answer, confidence=0.99,
+                needs_clarification=False, target_scope=TargetScope.prior_turn,
+            )
+            with patch.object(qwen_explainer, "_hydrate_pending_check_state", new=AsyncMock()), \
+                 patch.object(qwen_explainer, "_persist_pending_check_state", new=AsyncMock(return_value=True)) as persist, \
+                 patch.object(qwen_explainer, "reveal_pending_cross_question_answer", new=AsyncMock(
+                     return_value="Each thread builds a private partial sum; the runtime combines them after the loop."
+                 )) as reveal, \
+                 patch("app.intent_classifier.classify_intent", new=AsyncMock(return_value=result_route)), \
+                 patch.object(qwen_explainer, "evaluate_cross_question_reply", new=AsyncMock()) as grade:
+                result = await qwen_explainer.handle_pending_cross_question_message(
+                    room_id, owner_id, "don't know, what is the answer?",
+                )
+            self.assertEqual(result["action"], "reveal_answer")
+            self.assertEqual(result["intent"], "reveal_answer")
+            self.assertEqual(result["status"], "revealed")
+            self.assertTrue(result["loop_closed"])
+            self.assertEqual(result["question_turn_id"], "reveal-turn")
+            self.assertEqual(result["private_answer"], "Each thread builds a private partial sum; the runtime combines them after the loop.")
+            self.assertEqual(result["attempt_count"], before["attempt_count"])
+            self.assertNotIn(key, qwen_explainer._PENDING_CROSS_QUESTIONS)
+            reveal.assert_awaited_once_with(before)
+            grade.assert_not_awaited()
+            persist.assert_awaited_once_with(room_id, owner_id)
+
+        asyncio.run(scenario())
+
+    def test_non_owner_cannot_reveal_another_participants_active_check(self) -> None:
+        async def scenario() -> None:
+            from app.intent_classifier import Intent, IntentClassification, TargetScope
+
+            room_id, owner_id, peer_id = "reveal-peer-room", "participant-a", "participant-b"
+            qwen_explainer.store_pending_cross_question(
+                room_id, owner_id, "Explain OpenMP reduction",
+                "Reduction combines thread-local partial sums.",
+                "Why combine the partial sums?", "owner-reveal-turn",
+            )
+            owner_key = (room_id, owner_id)
+            before = dict(qwen_explainer._PENDING_CROSS_QUESTIONS[owner_key])
+            classifier_reveal = IntentClassification(
+                intent=Intent.reveal_answer, confidence=0.99,
+                needs_clarification=False, target_scope=TargetScope.prior_turn,
+            )
+            with patch.object(qwen_explainer, "_hydrate_pending_check_state", new=AsyncMock()), \
+                 patch("app.intent_classifier.classify_intent", new=AsyncMock(return_value=classifier_reveal)), \
+                 patch.object(qwen_explainer, "reveal_pending_cross_question_answer", new=AsyncMock()) as reveal, \
+                 patch.object(qwen_explainer, "_persist_pending_check_state", new=AsyncMock()) as persist:
+                result = await qwen_explainer.handle_pending_cross_question_message(
+                    room_id, peer_id, "don't know, what is the answer?",
+                )
+            self.assertNotEqual(result["action"], "reveal_answer")
+            self.assertIn(result["action"], {"standalone_clarification", "none"})
+            self.assertEqual(qwen_explainer._PENDING_CROSS_QUESTIONS[owner_key], before)
+            reveal.assert_not_awaited()
+            persist.assert_not_awaited()
+
+        asyncio.run(scenario())
+
+    def test_document_quiz_request_does_not_mutate_active_check(self) -> None:
+        async def scenario() -> None:
+            from app.intent_classifier import Intent, IntentClassification, QuizScope, TargetScope
+
+            room_id, participant_id = "document-quiz-room", "quiz-check-owner"
+            qwen_explainer.store_pending_cross_question(
+                room_id, participant_id, "Explain OpenMP reduction",
+                "OpenMP combines private partial sums at the end of a reduction.",
+                "Why does reduction avoid contention?", "quiz-owner-turn",
+            )
+            key = (room_id, participant_id)
+            before = dict(qwen_explainer._PENDING_CROSS_QUESTIONS[key])
+            document_quiz = IntentClassification(
+                intent=Intent.generate_quiz, confidence=0.99,
+                needs_clarification=False, target_scope=TargetScope.room_doc,
+                scope=QuizScope.document,
+            )
+            with patch.object(qwen_explainer, "_hydrate_pending_check_state", new=AsyncMock()), \
+                 patch("app.intent_classifier.classify_intent", new=AsyncMock(return_value=document_quiz)), \
+                 patch.object(qwen_explainer, "evaluate_cross_question_reply", new=AsyncMock()) as grade, \
+                 patch.object(qwen_explainer, "_persist_pending_check_state", new=AsyncMock()) as persist:
+                result = await qwen_explainer.handle_pending_cross_question_message(
+                    room_id, participant_id, "generate a quiz for the whole PDF",
+                )
+            self.assertEqual(result["action"], "none")
+            self.assertEqual(result["intent"], "generate_quiz")
+            self.assertEqual(result["quiz_scope"], "document")
+            self.assertEqual(qwen_explainer._PENDING_CROSS_QUESTIONS[key], before)
+            grade.assert_not_awaited()
+            persist.assert_not_awaited()
+
+        asyncio.run(scenario())
+
     def test_okay_understood_resolves_active_check_and_keeps_question_turn(self) -> None:
         async def scenario() -> None:
             room_id, participant_id = "okay-confirmation-room", "confirmation-owner"
@@ -191,6 +296,390 @@ class QwenExplainerTests(unittest.TestCase):
             self.assertEqual(result["attempt_count"], 0)
             self.assertEqual(qwen_explainer._PENDING_CROSS_QUESTIONS[key], before)
             clarify.assert_awaited_once()
+
+        asyncio.run(scenario())
+
+    def test_active_supplementary_check_detail_request_stays_on_prior_turn(self) -> None:
+        async def scenario() -> None:
+            room_id, participant_id = "openmp-detail-room", "openmp-detail-owner"
+            qwen_explainer.store_pending_cross_question(
+                room_id, participant_id, "Explain OpenMP reduction",
+                "OpenMP reduction combines each thread's partial result after the loop.",
+                "Why does reduction avoid conflicting updates?", "3791b4c6",
+            )
+            key = (room_id, participant_id)
+            before = dict(qwen_explainer._PENDING_CROSS_QUESTIONS[key])
+            recent = [{
+                "role": "ASSISTANT", "messageType": "SUPPLEMENTARY_EXPLANATION",
+                "content": "OpenMP reduction combines thread-local partial sums after loop work.",
+            }]
+            with patch.object(qwen_explainer, "_hydrate_pending_check_state", new=AsyncMock()), \
+                 patch.object(
+                     qwen_explainer,
+                     "answer_cross_question_clarification",
+                     new=AsyncMock(return_value="OpenMP reduction creates private partial values, combines them after loop iterations, and avoids contention; for example, each thread sums its assigned range before a final combine."),
+                 ) as explain, \
+                 patch.object(qwen_explainer, "_persist_pending_check_state", new=AsyncMock(return_value=True)), \
+                 patch.object(rag, "_vector_store") as vector_store:
+                events = [event async for event in rag.stream_answer(
+                    room_id, "can you explain in detail?", participant_id=participant_id,
+                    recent_room_messages=recent,
+                )]
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0]["type"], "cross-question-clarification")
+            self.assertIn("OpenMP reduction creates private partial values", events[0]["private_answer"])
+            self.assertIn("When you're ready, answer this check:", events[0]["restated_check"])
+            self.assertEqual(events[0]["question_turn_id"], "3791b4c6")
+            self.assertEqual(events[0]["attempt_count"], before["attempt_count"])
+            self.assertEqual(qwen_explainer._PENDING_CROSS_QUESTIONS[key], before)
+            explain.assert_awaited_once()
+            self.assertEqual(explain.await_args.kwargs["detail_level"], "detailed")
+            self.assertEqual(explain.await_args.kwargs["prior_assistant_message"], recent[0]["content"])
+            vector_store.assert_not_called()
+
+        asyncio.run(scenario())
+
+    def test_explain_in_more_detail_during_active_check_never_enters_rag(self) -> None:
+        async def scenario() -> None:
+            room_id, participant_id = "openmp-more-detail-room", "openmp-more-detail-owner"
+            qwen_explainer.store_pending_cross_question(
+                room_id, participant_id, "Explain OpenMP reduction",
+                "Stored OpenMP explanation: each thread creates a partial sum; reduction combines them after the loop.",
+                "Why does reduction avoid contention?", "00600d65",
+            )
+            key = (room_id, participant_id)
+            before = dict(qwen_explainer._PENDING_CROSS_QUESTIONS[key])
+            with patch.object(qwen_explainer, "_hydrate_pending_check_state", new=AsyncMock()), \
+                 patch.object(
+                     qwen_explainer, "answer_cross_question_clarification",
+                     new=AsyncMock(return_value="Each thread updates its private partial sum during the loop, then OpenMP combines the partial sums at the end. This avoids repeated contention on one shared total."),
+                 ) as explain, \
+                 patch.object(qwen_explainer, "_persist_pending_check_state", new=AsyncMock(return_value=True)), \
+                 patch.object(rag, "_vector_store") as vector_store:
+                events = [event async for event in rag.stream_answer(
+                    room_id, "explain in more detail?", participant_id=participant_id,
+                    recent_room_messages=[{
+                        "role": "ASSISTANT", "messageType": "SUPPLEMENTARY_EXPLANATION",
+                        "content": "OpenMP reduction combines thread-local partial sums after the loop.",
+                    }],
+                )]
+            self.assertEqual(events[0]["type"], "cross-question-clarification")
+            self.assertIn("Why does reduction avoid contention?", events[0]["restated_check"])
+            self.assertEqual(events[0]["question_turn_id"], "00600d65")
+            self.assertEqual(events[0]["attempt_count"], before["attempt_count"])
+            self.assertEqual(qwen_explainer._PENDING_CROSS_QUESTIONS[key], before)
+            self.assertEqual(explain.await_args.kwargs["detail_level"], "detailed")
+            vector_store.assert_not_called()
+
+        asyncio.run(scenario())
+
+    def test_exact_active_check_elaboration_phrases_use_stored_openmp_context(self) -> None:
+        async def scenario() -> None:
+            from app.intent_classifier import Intent, IntentClassification, TargetScope
+
+            phrases = (
+                "can't understand, explain in detail?",
+                "the above concept?",
+            )
+            for index, phrase in enumerate(phrases):
+                room_id = f"openmp-exact-detail-room-{index}"
+                participant_id = f"openmp-exact-detail-owner-{index}"
+                question_turn_id = f"openmp-exact-detail-turn-{index}"
+                explanation = (
+                    "OpenMP reduction gives each thread a private partial sum. "
+                    "After the loop, those partial sums are combined into the final result."
+                )
+                prior_reply = (
+                    "Supplementary context\nOpenMP reduction combines thread-local partial sums "
+                    "after the loop, which avoids contention on one shared total."
+                )
+                qwen_explainer.store_pending_cross_question(
+                    room_id,
+                    participant_id,
+                    "Explain OpenMP reduction",
+                    explanation,
+                    "Why does reduction avoid contention?",
+                    question_turn_id,
+                )
+                key = (room_id, participant_id)
+                before = dict(qwen_explainer._PENDING_CROSS_QUESTIONS[key])
+                classify = AsyncMock(return_value=IntentClassification(
+                    intent=Intent.request_extra_detail,
+                    confidence=0.99,
+                    needs_clarification=False,
+                    target_scope=TargetScope.prior_turn,
+                ))
+                recent = [{
+                    "role": "ASSISTANT",
+                    "messageType": "SUPPLEMENTARY_EXPLANATION",
+                    "questionTurnId": question_turn_id,
+                    "content": prior_reply,
+                }]
+                with patch("app.intent_classifier.classify_intent", new=classify), \
+                     patch.object(qwen_explainer, "_hydrate_pending_check_state", new=AsyncMock()), \
+                     patch.object(
+                         qwen_explainer,
+                         "answer_cross_question_clarification",
+                         new=AsyncMock(return_value=(
+                             "OpenMP reduction keeps a private accumulator for each thread while the loop runs, "
+                             "then combines those values at the end. If a shared total were updated every "
+                             "iteration, threads could contend for that shared location."
+                         )),
+                     ) as explain, \
+                     patch.object(qwen_explainer, "evaluate_cross_question_reply", new=AsyncMock()) as grade, \
+                     patch.object(qwen_explainer, "_persist_pending_check_state", new=AsyncMock(return_value=True)), \
+                     patch.object(rag, "_vector_store") as vector_store:
+                    events = [event async for event in rag.stream_answer(
+                        room_id,
+                        phrase,
+                        participant_id=participant_id,
+                        recent_room_messages=recent,
+                    )]
+
+                with self.subTest(phrase=phrase):
+                    self.assertEqual(events[0]["type"], "cross-question-clarification")
+                    self.assertNotEqual(events[0].get("action"), "standalone_clarification")
+                    self.assertIn("OpenMP reduction", events[0]["private_answer"])
+                    self.assertIn("Why does reduction avoid contention?", events[0]["restated_check"])
+                    self.assertEqual(events[0]["question_turn_id"], question_turn_id)
+                    self.assertEqual(events[0]["attempt_count"], before["attempt_count"])
+                    self.assertEqual(qwen_explainer._PENDING_CROSS_QUESTIONS[key], before)
+                    self.assertEqual(explain.await_args.args[0]["explanation"], explanation)
+                    self.assertEqual(explain.await_args.kwargs["prior_assistant_message"], prior_reply)
+                    self.assertEqual(explain.await_args.kwargs["detail_level"], "detailed")
+                    grade.assert_not_awaited()
+                    vector_store.assert_not_called()
+
+        asyncio.run(scenario())
+
+    def test_prior_explanation_without_pending_check_is_not_standalone_clarification(self) -> None:
+        async def scenario() -> None:
+            from app.intent_classifier import Intent, IntentClassification, TargetScope
+
+            recent = [{
+                "role": "ASSISTANT",
+                "messageType": "SUPPLEMENTARY_EXPLANATION",
+                "questionTurnId": "prior-openmp-turn",
+                "content": (
+                    "Supplementary context\nOpenMP reduction gives each thread a private partial sum "
+                    "and combines the sums after the loop."
+                ),
+            }]
+            classify = AsyncMock(return_value=IntentClassification(
+                intent=Intent.request_extra_detail,
+                confidence=0.97,
+                needs_clarification=False,
+                target_scope=TargetScope.prior_turn,
+            ))
+            with patch("app.intent_classifier.classify_intent", new=classify), \
+                 patch.object(qwen_explainer, "_hydrate_pending_check_state", new=AsyncMock()), \
+                 patch.object(
+                     qwen_explainer,
+                     "answer_cross_question_clarification",
+                     new=AsyncMock(return_value="OpenMP reduction combines the thread-local partial sums after the loop."),
+                 ) as explain, \
+                 patch.object(rag, "_vector_store") as vector_store:
+                result = await qwen_explainer.handle_pending_cross_question_message(
+                    "prior-openmp-room",
+                    "prior-openmp-owner",
+                    "the above concept?",
+                    recent,
+                )
+
+            self.assertEqual(result["action"], "clarification")
+            self.assertNotEqual(result["action"], "standalone_clarification")
+            self.assertIn("OpenMP reduction", result["private_answer"])
+            self.assertEqual(result["question_turn_id"], "prior-openmp-turn")
+            self.assertEqual(explain.await_args.args[0]["explanation"], recent[0]["content"].split("\n", 1)[1])
+            self.assertEqual(explain.await_args.kwargs["detail_level"], "detailed")
+            vector_store.assert_not_called()
+
+        asyncio.run(scenario())
+
+    def test_multiturn_openmp_hint_confirmation_quiz_review_then_definition_is_new_query(self) -> None:
+        async def scenario() -> None:
+            from app.intent_classifier import Intent, IntentClassification, TargetScope
+
+            room_id, participant_id = "openmp-sequence-room", "openmp-sequence-owner"
+            recent: list[dict[str, object]] = []
+            routes = [
+                IntentClassification(
+                    intent=Intent.new_query, confidence=0.99,
+                    needs_clarification=False, target_scope=TargetScope.room_doc,
+                    search_topic="OpenMP definition",
+                ),
+                IntentClassification(
+                    intent=Intent.request_extra_detail, confidence=0.98,
+                    needs_clarification=False, target_scope=TargetScope.prior_turn,
+                ),
+                IntentClassification(
+                    intent=Intent.acknowledged_understood, confidence=0.99,
+                    needs_clarification=False, target_scope=TargetScope.prior_turn,
+                ),
+                IntentClassification(
+                    intent=Intent.new_query, confidence=0.99,
+                    needs_clarification=False, target_scope=TargetScope.room_doc,
+                    search_topic="OpenMP reduction clause",
+                ),
+            ]
+            explanation = (
+                "OpenMP reduction applies reduction(+:sum) so each thread accumulates a private partial sum. "
+                "The partial sums are combined after the loop."
+            )
+            assistant_hint = {
+                "role": "ASSISTANT",
+                "messageType": "SUPPLEMENTARY_EXPLANATION",
+                "metadata": {"stage": "supplementary_explanation", "sourceStatus": "supplementary_only"},
+                "content": explanation,
+                "createdAt": "2026-12-19T10:02:00Z",
+                "questionTurnId": "openmp-sequence-turn",
+            }
+            classifier = AsyncMock(side_effect=routes)
+            with patch("app.intent_classifier.classify_intent", new=classifier), \
+                 patch.object(qwen_explainer, "_hydrate_pending_check_state", new=AsyncMock()), \
+                 patch.object(qwen_explainer, "_persist_pending_check_state", new=AsyncMock(return_value=True)), \
+                 patch.object(qwen_explainer, "_evaluate_peer_pending_check", new=AsyncMock(return_value={"action": "none"})), \
+                 patch.object(
+                     qwen_explainer,
+                     "answer_cross_question_clarification",
+                     new=AsyncMock(return_value="Each thread updates a private sum using reduction(+:sum), then OpenMP combines the partial sums after the loop."),
+                 ) as explain, \
+                 patch.object(qwen_explainer, "evaluate_cross_question_reply", new=AsyncMock()) as grade:
+                first = await qwen_explainer.handle_pending_cross_question_message(
+                    room_id, participant_id, "what is openMP?", recent,
+                )
+                self.assertEqual(first["intent"], "new_topic_query")
+                recent = [{
+                    "role": "ASSISTANT", "messageType": "RAG",
+                    "content": "OpenMP adds compiler directives for shared-memory parallelism.",
+                    "createdAt": "2026-12-19T10:00:00Z",
+                }]
+                qwen_explainer.store_pending_cross_question(
+                    room_id, participant_id, "what is openMP?", explanation,
+                    "Why does reduction(+:sum) avoid contention?", "openmp-sequence-turn",
+                )
+                recent.insert(0, assistant_hint)
+
+                before = dict(qwen_explainer._PENDING_CROSS_QUESTIONS[(room_id, participant_id)])
+                hint = await qwen_explainer.handle_pending_cross_question_message(
+                    room_id, participant_id, "explain in more detail", recent,
+                )
+                self.assertEqual(hint["action"], "hint_request")
+                self.assertIn("reduction(+:sum)", hint["private_answer"])
+                self.assertEqual(hint["attempt_count"], before["attempt_count"])
+                self.assertEqual(qwen_explainer._PENDING_CROSS_QUESTIONS[(room_id, participant_id)], before)
+                recent.insert(0, {
+                    "role": "ASSISTANT", "messageType": "SUPPLEMENTARY_EXPLANATION",
+                    "metadata": {"stage": "hint_request"},
+                    "content": "Hint: reduction(+:sum) combines thread-local partial sums after the loop.",
+                    "createdAt": "2026-12-19T10:03:00Z",
+                    "questionTurnId": "openmp-sequence-turn",
+                })
+
+                confirmed = await qwen_explainer.handle_pending_cross_question_message(
+                    room_id, participant_id, "got it understood", recent,
+                )
+                self.assertEqual(confirmed["action"], "understood_confirmation")
+                self.assertNotIn((room_id, participant_id), qwen_explainer._PENDING_CROSS_QUESTIONS)
+                recent.insert(0, {
+                    "role": "ASSISTANT", "messageType": "QUIZ_REVIEW",
+                    "content": "Quiz review summary: reduction definition was incorrect. Quiz review red herring.",
+                    "createdAt": "2026-12-19T10:05:00Z",
+                })
+                recent.insert(0, {
+                    "role": "ASSISTANT", "messageType": "RAG",
+                    "metadata": {"sourceStatus": "out_of_context"},
+                    "content": "That topic appears unrelated to the uploaded PDFs and is out of context for this course room.",
+                    "createdAt": "2026-12-19T10:06:00Z",
+                })
+                final = await qwen_explainer.handle_pending_cross_question_message(
+                    room_id, participant_id, "what is reduction clause?", recent,
+                )
+
+            self.assertEqual(final["intent"], "new_topic_query")
+            self.assertEqual(final["search_topic"], "OpenMP reduction clause")
+            self.assertNotIn("Clarification provided.", str(final))
+            self.assertNotIn("appears unrelated to the uploaded PDFs", str(final))
+            sent_context = classifier.await_args_list[-1].kwargs["conversation_context"]["recent_turns"]
+            self.assertEqual([turn["type"] for turn in sent_context], ["rag_answer", "supplementary_context", "hint"])
+            self.assertNotIn("Quiz review", str(sent_context))
+            self.assertNotIn("out of context", str(sent_context))
+            self.assertEqual(explain.await_args.kwargs["detail_level"], "detailed")
+            grade.assert_not_awaited()
+
+        asyncio.run(scenario())
+
+    def test_standalone_confusion_asks_for_topic_without_vector_search(self) -> None:
+        async def scenario() -> None:
+            with patch.object(rag, "_vector_store") as vector_store:
+                events = [event async for event in rag.stream_answer(
+                    "standalone-confusion-room", "can't understand", participant_id="student-x",
+                )]
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0]["type"], "token")
+            self.assertIn("What part would you like me to explain?", events[0]["text"])
+            vector_store.assert_not_called()
+
+        asyncio.run(scenario())
+
+    def test_active_check_concession_followup_uses_saved_context_without_retry(self) -> None:
+        async def scenario() -> None:
+            room_id, participant_id = "openmp-concession-room", "openmp-concession-owner"
+            qwen_explainer.store_pending_cross_question(
+                room_id, participant_id, "Explain OpenMP reduction",
+                "OpenMP reduction combines per-thread partial sums after the loop.",
+                "Why are private partial sums useful?", "b1b7ffaf",
+            )
+            key = (room_id, participant_id)
+            before = dict(qwen_explainer._PENDING_CROSS_QUESTIONS[key])
+            with patch.object(qwen_explainer, "_hydrate_pending_check_state", new=AsyncMock()), \
+                 patch.object(
+                     qwen_explainer, "answer_cross_question_clarification",
+                     new=AsyncMock(return_value="Each thread accumulates locally, then OpenMP combines the partial sums; this reduces contention."),
+                 ) as explain, \
+                 patch.object(qwen_explainer, "_persist_pending_check_state", new=AsyncMock(return_value=True)), \
+                 patch.object(rag, "_vector_store") as vector_store:
+                events = [event async for event in rag.stream_answer(
+                    room_id, "dont know , how?", participant_id=participant_id,
+                )]
+            self.assertEqual(events[0]["type"], "cross-question-clarification")
+            self.assertIn("OpenMP combines the partial sums", events[0]["private_answer"])
+            self.assertEqual(events[0]["question_turn_id"], "b1b7ffaf")
+            self.assertEqual(events[0]["attempt_count"], 0)
+            self.assertEqual(qwen_explainer._PENDING_CROSS_QUESTIONS[key], before)
+            self.assertEqual(explain.await_args.args[0]["explanation"], before["explanation"])
+            vector_store.assert_not_called()
+
+        asyncio.run(scenario())
+
+    def test_active_check_give_answer_how_is_guidance_not_rag_or_grading(self) -> None:
+        async def scenario() -> None:
+            room_id, participant_id = "answer-how-room", "answer-how-owner"
+            qwen_explainer.store_pending_cross_question(
+                room_id, participant_id, "Explain OpenMP reduction",
+                "OpenMP combines each thread's partial sum after loop iterations.",
+                "Why are local sums useful?", "answer-how-turn",
+            )
+            key = (room_id, participant_id)
+            before = dict(qwen_explainer._PENDING_CROSS_QUESTIONS[key])
+            with patch.object(qwen_explainer, "_hydrate_pending_check_state", new=AsyncMock()), \
+                 patch.object(
+                     qwen_explainer, "answer_cross_question_clarification",
+                     new=AsyncMock(return_value="Think of each thread keeping a private subtotal; combining subtotals afterward reduces contention."),
+                 ) as explain, \
+                 patch.object(qwen_explainer, "evaluate_cross_question_reply", new=AsyncMock()) as grade, \
+                 patch.object(rag, "_vector_store") as vector_store:
+                events = [event async for event in rag.stream_answer(
+                    room_id, "give answer how?", participant_id=participant_id,
+                )]
+            self.assertEqual(events[0]["type"], "cross-question-clarification")
+            self.assertIn("private subtotal", events[0]["private_answer"])
+            self.assertEqual(events[0]["question_turn_id"], "answer-how-turn")
+            self.assertEqual(events[0]["attempt_count"], before["attempt_count"])
+            self.assertEqual(qwen_explainer._PENDING_CROSS_QUESTIONS[key], before)
+            explain.assert_awaited_once()
+            grade.assert_not_awaited()
+            vector_store.assert_not_called()
 
         asyncio.run(scenario())
 
