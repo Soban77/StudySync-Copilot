@@ -19,6 +19,16 @@ import {
 
 export const aiRouter = Router();
 aiRouter.use(requireAuth);
+
+export function replyMessageType(
+  requestedType: MessageType,
+  event: { type?: string; intent?: string; message_type?: unknown },
+): MessageType {
+  return event.type === "token" && event.intent === "social_ack" && event.message_type === "CHAT"
+    ? MessageType.CHAT
+    : requestedType;
+}
+
 const askSchema = z.object({
   roomId: z.string().min(1).max(128),
   question: z.string().trim().min(1).max(4000),
@@ -344,6 +354,8 @@ aiRouter.post("/ask", async (req, res, next) => {
     let answer = "";
     let failed = false;
     let quizOfferGenerated = false;
+    let assistantMessageType: MessageType = resolvedMessageType;
+    let socialAckResponse = false;
     let coverageSources: unknown[] = [];
     const learningMessages: Array<{
       content: string;
@@ -356,6 +368,8 @@ aiRouter.post("/ask", async (req, res, next) => {
       try {
         const event = JSON.parse(line.slice(6)) as {
           type?: string;
+          intent?: string;
+          message_type?: unknown;
           roomId?: string;
           text?: string;
           sources?: unknown;
@@ -375,11 +389,13 @@ aiRouter.post("/ask", async (req, res, next) => {
           question_turn_id?: string;
           quiz_offer?: unknown;
         };
+        assistantMessageType = replyMessageType(resolvedMessageType, event);
+        socialAckResponse = event.type === "token" && event.intent === "social_ack" && assistantMessageType === MessageType.CHAT;
         const enrichedEvent = {
           ...event,
           questionTurnId: newQuestionTurnId,
-          messageType: resolvedMessageType,
-          message_type: resolvedMessageType,
+          messageType: assistantMessageType,
+          message_type: assistantMessageType,
         };
         let deliveredEvent = {
           ...enrichedEvent,
@@ -398,7 +414,7 @@ aiRouter.post("/ask", async (req, res, next) => {
         };
         if (event.type === "token" && typeof event.text === "string") {
           answer += event.text;
-          emitRoomEvent(roomId, "ai-token", { text: event.text, userId: req.user!.id, requestId, messageType: resolvedMessageType, message_type: resolvedMessageType });
+          emitRoomEvent(roomId, "ai-token", { text: event.text, userId: req.user!.id, requestId, messageType: assistantMessageType, message_type: assistantMessageType });
         } else if (event.type === "sources") {
           if (Array.isArray(event.sources)) coverageSources = event.sources;
           emitRoomEvent(roomId, "ai-event", { ...enrichedEvent, requestId });
@@ -526,7 +542,7 @@ aiRouter.post("/ask", async (req, res, next) => {
         });
       }
       if (answer.trim() && !failed) {
-        const assistantMessageType = quizOfferGenerated ? MessageType.CHAT : resolvedMessageType;
+        if (quizOfferGenerated) assistantMessageType = MessageType.CHAT;
         const assistantMessage = await createRoomMessage({
           roomId,
           userId: req.user!.id,
@@ -535,7 +551,7 @@ aiRouter.post("/ask", async (req, res, next) => {
           messageType: assistantMessageType,
           questionTurnId: newQuestionTurnId,
           metadata: {
-            section: quizOfferGenerated ? "Quiz generation" : "RAG Query",
+            section: quizOfferGenerated ? "Quiz generation" : socialAckResponse ? "Chat" : "RAG Query",
             ...(quizOfferGenerated ? { stage: "quiz_offer", sourceStatus: "quiz_generated" } : {}),
             questionTurnId: newQuestionTurnId,
             sources: coverageSources as Prisma.InputJsonArray,

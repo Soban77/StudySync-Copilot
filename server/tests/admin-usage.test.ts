@@ -8,12 +8,13 @@ process.env.REDIS_URL ??= "redis://localhost:6379";
 process.env.AI_SERVICE_URL ??= "http://localhost:8000";
 process.env.AI_SERVICE_API_KEY ??= "auth-test-api-key-long-enough";
 process.env.CLIENT_ORIGIN ??= "http://localhost:5173";
-process.env.ADMIN_EMAILS = " CTO@Example.com, "
-
 test("admin email normalization and require_admin return 401, 403, and 200", async () => {
   const { require_admin } = await import("../src/middleware/auth");
-  const { isAdminEmail } = await import("../src/config");
+  const { config, isAdminEmail, parseAdminEmails } = await import("../src/config");
   const { prisma } = await import("../src/db");
+  assert.deepEqual([...parseAdminEmails(" CTO@Example.com, ")], ["cto@example.com"]);
+  const previousAdmins = config.ADMIN_EMAILS;
+  config.ADMIN_EMAILS = parseAdminEmails(" CTO@Example.com, ");
   assert.equal(isAdminEmail(" cto@example.com "), true);
   assert.equal(isAdminEmail("learner@example.com"), false);
 
@@ -45,6 +46,7 @@ test("admin email normalization and require_admin return 401, 403, and 200", asy
     assert.equal(allowed.nextCalled, true);
   } finally {
     delegate.findUnique = originalFindUnique;
+    config.ADMIN_EMAILS = previousAdmins;
   }
 });
 

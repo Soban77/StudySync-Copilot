@@ -962,7 +962,21 @@ class TenScenarioRoomHarness(unittest.TestCase):
     def test_09_casual_ack_bypasses_standalone_retrieval_intent(self) -> None:
         from app.intent_router import classify_message_intent
         self.assertEqual(classify_message_intent("thanks")[0], "social_ack")
+        self.assertEqual(classify_message_intent("hi, how are you?")[0], "social_ack")
         self.assertEqual(classify_message_intent("ok understood")[0], "understood_confirmation")
+
+    def test_greeting_gets_chat_reply_without_pdf_retrieval(self) -> None:
+        with patch(
+            "app.qwen_explainer.handle_pending_cross_question_message",
+            new=AsyncMock(return_value={"action": "none", "intent": "social_ack"}),
+        ):
+            events = collect_events(rag.stream_answer("room-greeting", "hi, how are you?"))
+
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["intent"], "social_ack")
+        self.assertEqual(events[0]["message_type"], "CHAT")
+        self.assertIn("I'm doing well", str(events[0]["text"]))
+        self.assertNotIn("You're welcome", str(events[0]["text"]))
 
     def test_10_unrelated_adversarial_query_has_zero_citation_refusal(self) -> None:
         self.assertIn("out of context", rag.OUT_OF_CONTEXT_RESPONSE)

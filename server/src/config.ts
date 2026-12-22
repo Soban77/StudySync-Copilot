@@ -22,8 +22,12 @@ const configSchema = z.object({
 const parsed = configSchema.parse(process.env);
 export const config = {
   ...parsed,
-  ADMIN_EMAILS: new Set(parsed.ADMIN_EMAILS.split(",").map((email) => email.trim().toLowerCase()).filter(Boolean)),
+  ADMIN_EMAILS: parseAdminEmails(parsed.ADMIN_EMAILS),
 };
+
+export function parseAdminEmails(value: string | undefined): Set<string> {
+  return new Set((value ?? "").split(",").map((email) => email.trim().toLowerCase()).filter(Boolean));
+}
 
 export function isAdminEmail(email: string | null | undefined): boolean {
   return Boolean(email && config.ADMIN_EMAILS.has(email.trim().toLowerCase()));

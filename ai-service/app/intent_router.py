@@ -67,6 +67,10 @@ _SOCIAL_ACK_RE = re.compile(
     r"sounds\s+good|perfect|awesome|gotcha)[.!\s]*$",
     re.IGNORECASE,
 )
+_GREETING_RE = re.compile(
+    r"^\s*(?:hi|hello|hey)(?:\s*[,!.?]?\s*(?:how\s+are\s+you(?:\s+doing)?|how's\s+it\s+going|what's\s+up))?[.!?\s]*$",
+    re.IGNORECASE,
+)
 _QUESTION_RE = re.compile(r"^\s*(?:what|why|how|when|where|who|which|can|could|would|please)\b|\?", re.I)
 _CLARIFICATION_FILLER_RE = re.compile(
     r"\b(?:can|could|you|please|explain|it|this|that|again|more|simply|simple|terms|give|me|an|a|another|example|show|break|down|clarify|clarification)\b",
@@ -112,6 +116,8 @@ def classify_message_intent(
         return "hint_request", None
     if has_active_check and _CHECK_OVERRIDE_RE.search(text):
         return "new_topic_query", None
+    if _GREETING_RE.fullmatch(text):
+        return "social_ack", None
     if _DOCUMENT_QUIZ_RE.search(text):
         return "generate_quiz", None
     if _QUIZ_RE.search(text):

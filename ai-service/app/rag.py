@@ -1407,7 +1407,13 @@ async def stream_answer(
         yield {"type": "token", "intent": intent, "text": "Great, glad the concept makes sense."}
         return
     if intent == "social_ack":
-        yield {"type": "token", "intent": intent, "text": "You're welcome. Feel free to keep exploring the course material."}
+        is_greeting = bool(re.match(r"^\s*(?:hi|hello|hey)\b", question, re.IGNORECASE))
+        text = (
+            "Hi! I'm doing well, thanks for asking. What are you studying today?"
+            if is_greeting
+            else "You're welcome. Feel free to keep exploring the course material."
+        )
+        yield {"type": "token", "intent": intent, "message_type": "CHAT", "text": text}
         return
 
     if intent == "generate_quiz":

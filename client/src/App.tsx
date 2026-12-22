@@ -1,4 +1,4 @@
-import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { ChangeEvent, FormEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { io, type Socket } from "socket.io-client";
 import ReactMarkdown from "react-markdown";
@@ -14,6 +14,7 @@ import { canChooseDocumentQuizDifficulty, quizReadinessFromConflict } from "./qu
 import ConfirmationModal from "./ConfirmationModal";
 import QuizInterface from "./QuizInterface";
 import AdminUsageDashboard from "./AdminUsageDashboard";
+import ChatComposer from "./ChatComposer";
 import type {
   QuizAttempt,
   QuizOffer,
@@ -184,7 +185,6 @@ export default function App() {
   const [showNotes, setShowNotes] = useState(false);
   const [members, setMembers] = useState<PresenceUser[]>([]);
   const [socket, setSocket] = useState<Socket | null>(null);
-  const [message, setMessage] = useState("");
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
   const [sources, setSources] = useState<PageAnchor[]>([]);
@@ -319,7 +319,6 @@ export default function App() {
     setNotes("");
     setMembers([]);
     setTyping(null);
-    setMessage("");
     setQuestion("");
     setAnswer("");
     setSources([]);
@@ -550,10 +549,10 @@ export default function App() {
       setTyping(name);
       window.setTimeout(() => setTyping(null), 1800);
     });
-    connection.on("ai-token", ({ text, requestId }: { text: string; requestId: string }) => {
+    connection.on("ai-token", ({ text, requestId, messageType }: { text: string; requestId: string; messageType?: MessageType }) => {
       setAiStreams((current) => {
         const stream = current[requestId];
-        return stream ? { ...current, [requestId]: { ...stream, answer: stream.answer + text } } : current;
+        return stream ? { ...current, [requestId]: { ...stream, answer: stream.answer + text, messageType: messageType ?? stream.messageType } } : current;
       });
       if (activeAiRequestRef.current === requestId) {
         setHasStreamingToken(true);
@@ -1209,21 +1208,20 @@ export default function App() {
     return result;
   }
 
-  function sendMessage(event?: { preventDefault: () => void }) {
-    event?.preventDefault();
-    if (!message.trim() || !activeRoom || sending) return;
+  const sendMessage = useCallback((content: string): boolean => {
+    if (!content.trim() || !activeRoom || sending) return false;
     if (!socket?.connected) {
       setNotice("Chat is reconnecting. Please try again in a moment.");
-      return;
+      return false;
     }
     setSending(true);
-    socket.timeout(10_000).emit("send-message", { roomId: activeRoom.id, content: message.trim(), message_type: "CHAT" }, (error: Error | null, result: { error?: string }) => {
+    socket.timeout(10_000).emit("send-message", { roomId: activeRoom.id, content: content.trim(), message_type: "CHAT" }, (error: Error | null, result: { error?: string }) => {
       if (error) setNotice("The message could not be sent. Please try again.");
       else if (result.error) setNotice(result.error);
       setSending(false);
     });
-    setMessage("");
-  }
+    return true;
+  }, [activeRoom, sending, socket]);
 
   function streamAnswer(event: FormEvent) {
     event.preventDefault();
@@ -1497,53 +1495,13 @@ export default function App() {
               historyLoading ? <div className="loading-state"><LoaderCircle className="spin" size={20} /><span>Loading room history...</span></div> :
               messages.length === 0 && !Object.keys(aiStreams).length ? <div className="chat-empty"><div className="empty-icon"><MessageCircle size={21} /></div><strong>Start the conversation</strong><span>Say hi or share what you’re studying today.</span></div> :
               <>
-                {messages.map((item) => {
-                  const messageType = item.message_type ?? item.messageType ?? "CHAT";
-                  const isAssistant = item.role === "ASSISTANT";
-                  const isOwn = !isAssistant && item.user?.id === user?.id;
-                  const author = messageType === "QUIZ_REVIEW" ? "Your quiz review" : isAssistant ? "Study Copilot" : isOwn ? "You" : item.user?.name ?? "Former member";
-                  const checkOwner = isAssistant && messageType === "UNDERSTANDING_CHECK" ? item.user?.name ?? "Room participant" : null;
-                  const peerRespondent = messageType === "UNDERSTANDING_CHECK" && typeof item.metadata?.respondentName === "string"
-                    ? item.metadata.respondentName
-                    : null;
-                  const questionTurnId = item.questionTurnId ?? (typeof item.metadata?.questionTurnId === "string" ? item.metadata.questionTurnId : null);
-                  const pageAnchors = readPageAnchors(item.metadata);
-                  const sourceStatus = item.metadata?.sourceStatus;
-                  return (
-                    <motion.article
-                      className={`message-row ${isOwn ? "message-own" : ""} ${isAssistant ? "message-assistant" : ""} message-type-${messageType.toLowerCase()} ${questionTurnId === highlightedCheckTurn ? "recap-check-highlight" : ""}`}
-                      key={item.id}
-                      data-question-turn-id={messageType === "UNDERSTANDING_CHECK" ? questionTurnId ?? undefined : undefined}
-                      data-message-type={messageType}
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                    >
-                      <span className={`avatar ${isAssistant ? "avatar-ai" : isOwn ? "avatar-self" : "avatar-other"}`}>
-                        {isAssistant ? <Bot size={15} /> : item.user?.name.slice(0, 1).toUpperCase() ?? "?"}
-                      </span>
-                      <div className="message-content">
-                        <div className="message-meta">
-                          <strong>{author}</strong>
-                          <span className={`message-type-badge badge-${messageType.toLowerCase()}`}>{messageTypeLabel(messageType)}</span>
-                          {checkOwner && <span className="check-attribution">For {checkOwner}</span>}
-                          {peerRespondent && isAssistant && <span className="check-attribution">Peer answer by {peerRespondent}</span>}
-                          {messageType === "UNDERSTANDING_CHECK" && questionTurnId && <span className="check-turn-reference">Turn {questionTurnId.slice(0, 8)}</span>}
-                          <time>{displayTime(item.createdAt)}</time>
-                        </div>
-                        <div className="message-bubble"><MarkdownContent content={item.content} /></div>
-                        {(messageType === "RAG" || messageType === "SUPPLEMENTARY_EXPLANATION") && (
-                          <PageAnchorBadges anchors={messageType === "SUPPLEMENTARY_EXPLANATION" ? [] : pageAnchors} sourceStatus={messageType === "SUPPLEMENTARY_EXPLANATION" ? "supplementary_only" : sourceStatus} />
-                        )}
-                      </div>
-                    </motion.article>
-                  );
-                })}
+                {messages.map((item) => <RoomMessageRow key={item.id} item={item} currentUserId={user?.id} highlightedCheckTurn={highlightedCheckTurn} />)}
                 {Object.values(aiStreams).map((stream) => <motion.article className={`message-row message-assistant message-type-${stream.messageType.toLowerCase()}`} key={stream.requestId} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}><span className="avatar avatar-ai"><Bot size={15} /></span><div className="message-content"><div className="message-meta"><strong>Study Copilot</strong><span className={`message-type-badge badge-${stream.messageType.toLowerCase()}`}>{messageTypeLabel(stream.messageType)}</span><time>{stream.answer ? "Responding..." : "Thinking..."}</time></div><div className="message-bubble">{stream.answer ? <MarkdownContent content={stream.answer} /> : <div className="thinking-inline"><LoaderCircle className="spin" size={14} /> Copilot is thinking...</div>}</div></div></motion.article>)}
               </>}
             {typing && <div className="typing-row"><span className="typing-dot" /><span>{typing} is typing</span><span className="typing-ellipsis"><i /><i /><i /></span></div>}
             <div ref={endRef} />
           </div>
-          <div className="composer-wrap"><form className="composer" onSubmit={sendMessage}><textarea value={message} onChange={(event) => { setMessage(event.target.value); if (activeRoom) socket?.emit("typing", { roomId: activeRoom.id }); }} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); sendMessage(event); } }} placeholder={activeRoom ? `Message ${activeRoom.name}...` : "Create a room to start chatting"} disabled={!activeRoom || sending} rows={1} /><div className="composer-actions"><span>Press <kbd>↵</kbd> to send · <kbd>⇧ ↵</kbd> for a new line</span><button type="submit" className="send-button" disabled={!message.trim() || !activeRoom || sending} aria-label="Send message">{sending ? <LoaderCircle className="spin" size={16} /> : <Send size={16} />}</button></div></form><div className="composer-note"><Sparkles size={12} /> Be curious, be kind. This is a space to learn together.</div></div>
+          <ChatComposer key={activeRoom?.id ?? "no-room"} roomId={activeRoom?.id ?? null} roomName={activeRoom?.name ?? null} socket={socket} sending={sending} onSend={sendMessage} />
         </section>
 
         <AnimatePresence>
@@ -1616,9 +1574,58 @@ export default function App() {
   );
 }
 
-function MarkdownContent({ content }: { content: string }) {
+const RoomMessageRow = memo(function RoomMessageRow({
+  item,
+  currentUserId,
+  highlightedCheckTurn,
+}: {
+  item: Message;
+  currentUserId?: string;
+  highlightedCheckTurn: string | null;
+}) {
+  const messageType = item.message_type ?? item.messageType ?? "CHAT";
+  const isAssistant = item.role === "ASSISTANT";
+  const isOwn = !isAssistant && item.user?.id === currentUserId;
+  const author = messageType === "QUIZ_REVIEW" ? "Your quiz review" : isAssistant ? "Study Copilot" : isOwn ? "You" : item.user?.name ?? "Former member";
+  const checkOwner = isAssistant && messageType === "UNDERSTANDING_CHECK" ? item.user?.name ?? "Room participant" : null;
+  const peerRespondent = messageType === "UNDERSTANDING_CHECK" && typeof item.metadata?.respondentName === "string"
+    ? item.metadata.respondentName
+    : null;
+  const questionTurnId = item.questionTurnId ?? (typeof item.metadata?.questionTurnId === "string" ? item.metadata.questionTurnId : null);
+  const pageAnchors = readPageAnchors(item.metadata);
+  const sourceStatus = item.metadata?.sourceStatus;
+  return (
+    <motion.article
+      className={`message-row ${isOwn ? "message-own" : ""} ${isAssistant ? "message-assistant" : ""} message-type-${messageType.toLowerCase()} ${questionTurnId === highlightedCheckTurn ? "recap-check-highlight" : ""}`}
+      data-question-turn-id={messageType === "UNDERSTANDING_CHECK" ? questionTurnId ?? undefined : undefined}
+      data-message-type={messageType}
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+    >
+      <span className={`avatar ${isAssistant ? "avatar-ai" : isOwn ? "avatar-self" : "avatar-other"}`}>
+        {isAssistant ? <Bot size={15} /> : item.user?.name.slice(0, 1).toUpperCase() ?? "?"}
+      </span>
+      <div className="message-content">
+        <div className="message-meta">
+          <strong>{author}</strong>
+          <span className={`message-type-badge badge-${messageType.toLowerCase()}`}>{messageTypeLabel(messageType)}</span>
+          {checkOwner && <span className="check-attribution">For {checkOwner}</span>}
+          {peerRespondent && isAssistant && <span className="check-attribution">Peer answer by {peerRespondent}</span>}
+          {messageType === "UNDERSTANDING_CHECK" && questionTurnId && <span className="check-turn-reference">Turn {questionTurnId.slice(0, 8)}</span>}
+          <time>{displayTime(item.createdAt)}</time>
+        </div>
+        <div className="message-bubble"><MarkdownContent content={item.content} /></div>
+        {(messageType === "RAG" || messageType === "SUPPLEMENTARY_EXPLANATION") && (
+          <PageAnchorBadges anchors={messageType === "SUPPLEMENTARY_EXPLANATION" ? [] : pageAnchors} sourceStatus={messageType === "SUPPLEMENTARY_EXPLANATION" ? "supplementary_only" : sourceStatus} />
+        )}
+      </div>
+    </motion.article>
+  );
+});
+
+const MarkdownContent = memo(function MarkdownContent({ content }: { content: string }) {
   return <div className="markdown-content"><ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown></div>;
-}
+});
 
 function AuthScreen({ mode, setMode, onSubmit, error, busy }: {
   mode: "login" | "signup";
